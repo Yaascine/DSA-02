@@ -19,6 +19,7 @@ class CFeedList : public CListCtrl {
     const FeedItem* itemAt(int row) const;
 public:
     void attach(SimHost* host);
+    void setTextSize(float zoom);           // row height follows the font
     void setFilter(int type) { filter_ = type; shown_ = (size_t)-1; refresh(); }
     int filter() const { return filter_; }
     void refresh();                         // call after the feed grew (keeps it cheap: count only)
@@ -27,6 +28,7 @@ public:
 protected:
     afx_msg void OnCustomDraw(NMHDR* nm, LRESULT* result);
     afx_msg void OnGetDispInfo(NMHDR* nm, LRESULT* result);
+    afx_msg void OnInfoTip(NMHDR* nm, LRESULT* result);    // hover: the whole sentence, rows cut it off
     afx_msg void OnClick(NMHDR* nm, LRESULT* result);
     afx_msg void OnSize(UINT type, int cx, int cy);
     DECLARE_MESSAGE_MAP()

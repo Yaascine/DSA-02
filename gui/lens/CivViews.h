@@ -18,6 +18,7 @@ public:
 };
 
 class WarsView : public LensView {
+    std::vector<size_t> opIndex_;      // trace step k -> index of that war op in Politics::ops
 public:
     View id() const override { return View::Wars; }
     const wchar_t* pseudocode() const override { return L"wars"; }

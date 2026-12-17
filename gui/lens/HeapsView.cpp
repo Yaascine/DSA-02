@@ -125,6 +125,8 @@ void HeapsView::draw(LensDraw& d, const RectF& area, const LensContext& c, int s
     status += didPush ? L" ✓" : L"";
     status += L"   ·   pop → " + (didPop ? who(popped_) + L" (" + keyName + L" " + std::to_wstring(popped_.key) + L")"
                                                : std::wstring(L"?"));
+    SolidBrush paper{Color(theme::lBg)};                 // in a short window the lowest row would show through the text
+    d.g.FillRectangle(&paper, area.X, area.Y + area.Height - d.px(20), area.Width, d.px(20));
     d.text(status, RectF(area.X, area.Y + area.Height - d.px(20), area.Width, d.px(20)), d.note.get(), theme::lText);
 }
 

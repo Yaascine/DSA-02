@@ -134,6 +134,15 @@ void Politics::found(World& world, DynArray<Human>& humans, History& hist, Rng& 
     (void)rng;   // founding is fully deterministic from the map; rng reserved for battles
 }
 
+// Peace is a fresh start: without it the kingdoms, still tired and hostile, declared war again the
+// next day and signed peace the same evening, every day.
+void Politics::makePeace(War& war) {
+    war.active = false;
+    factions[(size_t)war.a].weariness = 0;
+    factions[(size_t)war.b].weariness = 0;
+    setRelation(war.a, war.b, 0);
+}
+
 void Politics::declareWar(int a, int b, History& hist, Tick tick) {
     if (a == b || a < 0 || b < 0 || (size_t)a >= factions.size() || (size_t)b >= factions.size()) return;
     for (size_t i = 0; i < wars.size(); ++i)
@@ -243,7 +252,7 @@ void Politics::onTick(SimContext& ctx) {
                 if (x + 1 < p.w && p.owner[i + 1] == (uint8_t)(b + 1)) front = {(int16_t)x, (int16_t)y};
                 else if (y + 1 < p.h && p.owner[i + p.w] == (uint8_t)(b + 1)) front = {(int16_t)x, (int16_t)y};
             }
-        if (front.x < 0) { wr.active = false; hist.record(EventType::Peace, ctx.tick, {p.factions[(size_t)a].king, p.factions[(size_t)b].king}, {0, 0}, 0, {}, EF_VERIFIED); p.ops.push(PolOp{7, a, b, 0, ctx.tick}); continue; }
+        if (front.x < 0) { p.makePeace(wr); hist.record(EventType::Peace, ctx.tick, {p.factions[(size_t)a].king, p.factions[(size_t)b].king}, {0, 0}, 0, {}, EF_VERIFIED); p.ops.push(PolOp{7, a, b, 0, ctx.tick}); continue; }
         wr.front = front;
         const int popA = p.population(humans, a), popB = p.population(humans, b);
         const int sA = popA * 10 + (p.factions[(size_t)a].tech & Bronze ? popA * 2 : 0) + rng.range(0, 30);
@@ -283,7 +292,7 @@ void Politics::onTick(SimContext& ctx) {
             p.ops.push(PolOp{6, winner, loser, 0, ctx.tick});
             ++p.version; p.rebuildRegions();
         } else if (p.factions[(size_t)a].weariness > 120 || p.factions[(size_t)b].weariness > 120 || p.relation(a, b) > -20) {
-            wr.active = false;
+            p.makePeace(wr);
             hist.record(EventType::Peace, ctx.tick, {p.factions[(size_t)a].king, p.factions[(size_t)b].king}, front, 0, {battle}, EF_VERIFIED);
             p.ops.push(PolOp{7, a, b, 0, ctx.tick});
         }

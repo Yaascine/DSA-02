@@ -28,3 +28,27 @@ BEGIN
     DEFPUSHBUTTON   "Apply", IDOK, 120, 96, 50, 14
     PUSHBUTTON      "Cancel", IDCANCEL, 176, 96, 50, 14
 END
+
+IDD_NEW_WORLD DIALOGEX 0, 0, 236, 104
+STYLE DS_MODALFRAME | DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "New world"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+    LTEXT           "Every number makes a different island and different people. The same number always makes the same world.", -1, 10, 10, 216, 20
+    LTEXT           "World number (seed)", -1, 10, 40, 74, 10
+    EDITTEXT        IDC_NEW_SEED, 88, 38, 60, 13, ES_AUTOHSCROLL | ES_NUMBER | WS_TABSTOP
+    PUSHBUTTON      "Surprise me", IDC_NEW_RANDOM, 154, 37, 72, 15
+    LTEXT           "The current world is replaced. Save it first if you want to keep it.", -1, 10, 62, 216, 10
+    DEFPUSHBUTTON   "Create", IDOK, 120, 82, 50, 14
+    PUSHBUTTON      "Cancel", IDCANCEL, 176, 82, 50, 14
+END
+
+IDD_GUIDE DIALOGEX 0, 0, 400, 246
+STYLE DS_MODALFRAME | DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Quick guide"
+FONT 9, "Segoe UI", 400, 0, 0x0
+BEGIN
+    LTEXT           "", IDC_GUIDE_LEFT, 12, 10, 190, 208
+    LTEXT           "", IDC_GUIDE_RIGHT, 216, 10, 174, 208
+    DEFPUSHBUTTON   "Got it", IDOK, 338, 224, 52, 14
+END

@@ -1,6 +1,6 @@
-relations[a,b] -= border_contact/24;  += 1 if no contact
+relations[a,b] -= 1 + border_contact/64;  += 1 if no contact
 if relation < -60 and both pop >= 8: declare War
 front = first tile of a adjacent to b
 strength = pop*10 + (Bronze ? pop*2 : 0) + rng(0..30)
 loser: up to 2 deaths near front; flip front + 2 tiles to winner
-if loser territory == 0: Conquest; elif weariness > 120: Peace
+if loser territory == 0: Conquest; elif weariness > 120: Peace (both reset to 0)

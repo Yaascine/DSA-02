@@ -264,7 +264,7 @@ stateHash: 0xc74289c7b4a14ad5
 
 ## Phase 9-11 addendum (2026-12-15): the empire scenario
 
-- Bigger world: the GUI default is now a 96x96 island with 110 people (was 64x64 / 80). The camera frames the settlement instead of the whole island; zoom steps 4 and 6 were added; villager sprites are exactly one tile so low zoom no longer crowds. `--legacy` reproduces the pinned 64x64 demo byte-for-byte.
+- Bigger world: the GUI default is now a 96x96 island with 200 people (was 64x64 / 80). The camera frames the settlement instead of the whole island; zoom steps 4 and 6 were added; villager sprites are exactly one tile so low zoom no longer crowds. `--legacy` reproduces the pinned 64x64 demo byte-for-byte.
 - Civilization layer (a gated ISystem, empire scenario only; when off it draws no RNG and changes no state): four kingdoms with kings and succession (eldest living child, else oldest member), a science/tech tree (Agriculture, Masonry, Writing, Bronze, Law) with real effects, relations that decay from border friction into declared wars, battles (strength = pop*10 + Bronze bonus + rng), casualties, conquest (territory flips to the winner) and peace by war-weariness.
 - New graded structure: UnionFind (path compression + union by rank) over owned tiles; one set per contiguous kingdom region, conquest = unite. The Lens "Empires" view replays the REAL parent/rank arrays and the union/coronation/discovery ops; the Lens "Wars" view shows fronts, last strengths and the battle/conquest/peace log.
 - Map overlays: translucent kingdom territory tint (rebuilt only when territory changes), gold crowns over living kings, red X markers on active war fronts; status bar reads "N alive · M homes".

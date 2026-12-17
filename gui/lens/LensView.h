@@ -100,7 +100,7 @@ public:
     void build(const LensContext& c) override;
     void draw(LensDraw& d, const Gdiplus::RectF& area, const LensContext& c, int step) override;
     std::wstring facts(const LensContext& c, int step) const override;
-    bool applies(const LensContext& c) const override { return c.eventValid(); }
+    bool applies(const LensContext& c) const override { return c.eventValid() || c.personValid(); }   // a person: opens their latest event
 };
 
 // Shared text helpers (UTF-8 core strings -> UI).

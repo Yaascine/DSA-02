@@ -8,11 +8,9 @@
 // Who uses it: WorldPane.
 #pragma once
 #include <vector>
-#include <memory>
+#include <string>
 #include <afxwin.h>
 #include "SimHost.h"
-
-namespace Gdiplus { class Bitmap; }
 
 const UINT WM_APP_SELECT = WM_APP + 1;   // wParam = HumanId (-1 = none); lParam = 0 map, 1 feed, 2 lens
 const UINT WM_APP_TILE = WM_APP + 2;     // path mode: wParam = tile x, lParam = tile y
@@ -23,7 +21,14 @@ class CMapView : public CWnd {
     bool baked_ = false;
     std::vector<unsigned char> burnt_;  // display only: tiles seen burning (charcoal once out). Not sim state.
     std::vector<tge::TileCoord> grassSpots_;   // 2x2 all-grass plots for homes (display only)
-    std::unique_ptr<Gdiplus::Bitmap> tint_;    // kingdom territory tint, rebuilt on version change
+    CBitmap tint_;                 // kingdom territory tint, 1 px per tile, premultiplied alpha
+    bool tintStale_ = true;        // a new or loaded world: its version number may equal the old one
+    CBitmap people_;               // every villager sprite + shadow at the current zoom, side by side
+    CBitmap house_;                // the 2x2-tile house at the current zoom
+    int peopleTile_ = 0;           // the zoom people_ was drawn for
+    void bakeTint();
+    void bakePeople();
+    void drawBanner(CDC& dc, const CRect& rc);
     uint32_t tintVersion_ = 0;
     int tile_ = 8;                 // current tile size in screen pixels
     double ox_ = 0, oy_ = 0;       // map pixel (at current zoom) shown at the view's top-left
@@ -44,12 +49,15 @@ class CMapView : public CWnd {
 
 public:
     void attach(SimHost* host) { host_ = host; }
-    void rebake() { baked_ = false; Invalidate(FALSE); }
+    void rebake() { baked_ = false; tintStale_ = true; burnt_.clear(); hover_ = -1; Invalidate(FALSE); }
     void setSelected(tge::HumanId id) { selected_ = id; Invalidate(FALSE); }
+    std::wstring banner;                  // one line over the map: what to do now (empty on day 0 = welcome)
+    void zoomBy(int steps);               // View menu: -1 out, +1 in, around the middle of the map
     bool pickTiles = false;               // path mode (P): a click reports a tile, not a person
     void setFamilyRings(bool on) { familyRings_ = on; Invalidate(FALSE); }
     void fitIsland();
     void setZoom(int px);                  // --zoom: tile size in screen pixels (8/16/24/32/48)
+    void reveal(tge::HumanId id);          // centre only if that person is outside the view
     void centerOn(tge::HumanId id);        // centre the view on a person (shots at high zoom)
     int tileSize() const { return tile_; }         // --uitest probes
     tge::HumanId hoverId() const { return hover_; }

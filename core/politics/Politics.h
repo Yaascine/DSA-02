@@ -59,6 +59,7 @@ public:
 
     void found(World& world, DynArray<Human>& humans, History& hist, Rng& rng);
     void onTick(SimContext& ctx) override;
+    void makePeace(War& war);       // ends it; both kingdoms start again rested and neutral
     void declareWar(int a, int b, History& hist, Tick tick);
     void hashInto(Fnv& f) const;
     int population(const DynArray<Human>& humans, int f) const;

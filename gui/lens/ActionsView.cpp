@@ -66,13 +66,16 @@ void ActionsView::draw(LensDraw& d, const RectF& area, const LensContext& c, int
     float ry = (area.Height - d.px(22)) / 2 - nodeH / 2 - d.px(24);
     if (rx > d.px(230)) rx = d.px(230);
     Pen ring(Color(theme::lRule), d.px(2));
-    d.g.DrawEllipse(&ring, cx - rx, cy - ry, 2 * rx, 2 * ry);
+    d.g.DrawRectangle(&ring, cx - rx, cy - ry, 2 * rx, 2 * ry);
+    // Slot k clockwise from the top: five along the top, three down each side, five along the bottom.
+    // (On an ellipse the slots near the sides overlapped.)
+    static const float SX[16] = {0, .36f, .72f, 1, 1, 1, .72f, .36f, 0, -.36f, -.72f, -1, -1, -1, -.72f, -.36f};
+    static const float SY[16] = {-1, -1, -1, -.45f, 0, .45f, 1, 1, 1, 1, 1, .45f, 0, -.45f, -1, -1};
 
     const size_t head = log->head(), next = log->nextWrite();
     const size_t replayNext = (head + (size_t)writesDone) % cap;      // where the replay writes next
     for (size_t k = 0; k < cap; ++k) {
-        const double th = -3.14159265358979 / 2 + 2 * 3.14159265358979 * (double)k / (double)cap;
-        const float x = cx + rx * (float)std::cos(th), y = cy + ry * (float)std::sin(th);
+        const float x = cx + rx * SX[k % 16], y = cy + ry * SY[k % 16];
         const RectF r(x - nodeW / 2, y - nodeH / 2, nodeW, nodeH);
         const int idx = shown[k];
         if (idx < 0) {
@@ -92,19 +95,20 @@ void ActionsView::draw(LensDraw& d, const RectF& area, const LensContext& c, int
     // Pointer labels after all nodes, placed OUTSIDE the ring along the slot's direction, so they never
     // sit on a neighbouring slot.
     auto pointAt = [&](size_t k, const std::wstring& label) {
-        const double th = -3.14159265358979 / 2 + 2 * 3.14159265358979 * (double)k / (double)cap;
-        const float ux = (float)std::cos(th), uy = (float)std::sin(th);
-        const PointF edge(cx + rx * ux + ux * nodeW / 2, cy + ry * uy + uy * nodeH / 2);
-        const PointF lab(edge.X + ux * d.px(30), edge.Y + uy * d.px(20));
+        const float sx = SX[k % 16], sy = SY[k % 16];
+        const bool side = sx == 1 || sx == -1;                        // side slots point sideways, rows up or down
+        const float ux = side ? sx : 0, uy = side ? 0 : sy;
+        const PointF edge(cx + rx * sx + ux * nodeW / 2, cy + ry * sy + uy * nodeH / 2);
+        const PointF lab(edge.X + ux * d.px(30), edge.Y + uy * d.px(18));
         d.arrow(PointF(lab.X - ux * d.px(8), lab.Y - uy * d.px(6)), PointF(edge.X + ux * d.px(2), edge.Y + uy * d.px(2)),
                 true, false, theme::lPointer);
-        const float lw = d.px(58);
+        const float lw = side ? d.px(58) : d.px(100);
         const float lx = ux > 0.3f ? lab.X - d.px(4) : (ux < -0.3f ? lab.X - lw + d.px(4) : lab.X - lw / 2);
         d.text(label, RectF(lx, lab.Y - d.px(16), lw, d.px(32)), d.monoSmall.get(), theme::lPointer,
                ux > 0.3f ? StringAlignmentNear : (ux < -0.3f ? StringAlignmentFar : StringAlignmentCenter));
     };
     if (resting) {
-        if (head == next) pointAt(head, L"head =\nnext");
+        if (head == next) pointAt(head, SX[head % 16] == 1 || SX[head % 16] == -1 ? L"head =\nnext" : L"head = next");
         else { pointAt(head, L"head"); pointAt(next, L"next"); }
     } else if (writesDone < (int)log->size()) {
         pointAt(replayNext, L"next");
@@ -120,9 +124,8 @@ void ActionsView::draw(LensDraw& d, const RectF& area, const LensContext& c, int
     d.text(mid, RectF(cx - rx + nodeW / 2, cy - d.px(36), 2 * rx - nodeW, d.px(72)), d.mono.get(), theme::lText,
            StringAlignmentCenter);
     if (resting)
-        d.text(L"Step the world one day (Step ⏭): one new write, next and head move on by one.",
-               RectF(area.X, area.Y + area.Height - d.px(18), area.Width, d.px(18)), d.note.get(), theme::lDim,
-               StringAlignmentCenter);
+        d.text(L"Press Step to add one more day.",
+               RectF(area.X, area.Y + area.Height - d.px(18), area.Width, d.px(18)), d.note.get(), theme::lDim);
 }
 
 std::wstring ActionsView::facts(const LensContext& c, int) const {

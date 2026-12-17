@@ -9,7 +9,7 @@ enum class View : int { Home = 0, Person, Events, Family, Causes, Hash, Wealth, 
 // Lens pane control IDs (shared: LensPane handlers and the MainFrame --uitest harness).
 const UINT IDC_LENS_TABS = 34001;
 const UINT IDC_LBACK = 34010, IDC_LFWD = 34011, IDC_LFIRST = 34012, IDC_LPREV = 34013, IDC_LPLAY = 34014,
-           IDC_LNEXT = 34015, IDC_LLAST = 34016, IDC_LSPEED = 34017, IDC_LFIND = 34018;
+           IDC_LNEXT = 34015, IDC_LLAST = 34016, IDC_LSPEED = 34017, IDC_LFIND = 34018, IDC_LSMALLER = 34019, IDC_LLARGER = 34020;
 
 struct NavEntry {
     View view = View::Home;
@@ -64,6 +64,29 @@ inline const wchar_t* tabInfo(View v) {
         case View::Lab: return L"big-O curves";
         case View::Empires: return L"kings & tech";
         case View::Wars: return L"fronts & battles";
+        default: return L"";
+    }
+}
+
+// The line under the tabs: one full sentence for somebody who sees this view for the first time.
+inline const wchar_t* viewHelp(View v) {
+    switch (v) {
+        case View::Home: return L"Everything the program keeps in memory right now. Click a box to open it.";
+        case View::Person: return L"Who this person is, and how they decided what to do today.";
+        case View::Events: return L"Everything that happened to this person, oldest first. Click an event for its causes.";
+        case View::Family: return L"Parents, grandparents and children. Click a name to open that person.";
+        case View::Causes: return L"What led to this event. Press Play to walk back through the causes.";
+        case View::Hash: return L"How a name is found without searching the whole list. Type one in the box above.";
+        case View::Wealth: return L"People kept in order of wealth, so the richest is found in a few steps.";
+        case View::Heaps: return L"The hungriest person is always on top. Press Play to see how.";
+        case View::Path: return L"Three ways to find a route. Press P, then click two tiles on the map.";
+        case View::Actions: return L"The last 16 things this person did. The newest replaces the oldest.";
+        case View::Memory: return L"What this person remembers about others, and what they forget first.";
+        case View::Grid: return L"The map is cut into squares, so finding neighbours stays quick.";
+        case View::Sorting: return L"The same list sorted in different ways. Press Play to race them.";
+        case View::Lab: return L"How the work grows as the number of items grows. Move the mouse over a chart.";
+        case View::Empires: return L"The kingdoms: their king, people, land, treasury and discoveries.";
+        case View::Wars: return L"Every war, newest first. Press Play to replay the battles.";
         default: return L"";
     }
 }

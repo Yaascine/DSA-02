@@ -10,7 +10,12 @@ Built as a C++20 / MFC course project. Every structure is hand-written (no `std:
 (single thread, own RNG streams, integer state), so the same seed always reproduces the same world
 and the same state hash.
 
-![Home](docs/screenshots/phase16/home.png)
+![Home](docs/screenshots/phase17/home.png)
+
+## Start it
+
+Double-click `start.bat`. It builds the program the first time and opens it after that. Then press **Run**.
+Press **F1** inside the program for a one-page guide.
 
 ## What you can do
 
@@ -25,6 +30,9 @@ and the same state hash.
   Sorting) live under **View → Algorithms** and the Home map links.
 - **Play any algorithm** step by step (`|< < Play > >|`), with pseudocode (`C` toggles).
 - **God Mode**: start a wildfire, add food, edit a person — all via commands, never direct mutation.
+- **New world** (Ctrl+N): type a world number (seed) or press "Surprise me". Ctrl+R restarts this one.
+- **Find a person** (F): any upper or lower case, the start of a name, or a number such as `#40`.
+- **Larger text** on the right side: `A+` (or the `+` key), and `A-` for the normal size.
 - **Save / load** the world (Ctrl+S / Ctrl+O), including the event history and civilization state.
 
 ## Build & run (Windows)
@@ -40,7 +48,7 @@ build\gui\Release\TheGodExperiment.exe
 Run the tests:
 
 ```bat
-build\Release\tge_tests.exe          :: 167 cases / 5,503,975 assertions
+build\Release\tge_tests.exe          :: 169 cases / 5,503,992 assertions
 ```
 
 Headless scenario / determinism checks:
@@ -53,7 +61,7 @@ build\Release\p3run.exe --seed 55 --days 180           :: prints stateHash 0xc74
 Screenshot any view without opening a window:
 
 ```bat
-TheGodExperiment.exe --shot out.png --size 1280x720 --seed 55 --days 180 [--select ID] [--view NAME] [--zoom 8|16|24|32|48]
+TheGodExperiment.exe --shot out.png --size 1280x720 --seed 55 --days 180 [--select ID] [--view NAME] [--zoom 8|16|24|32|48] [--large]
 ```
 
 `--legacy` runs the pinned 64×64 demo world (politics off); the default is the 96×96 empire
@@ -66,7 +74,7 @@ scenario (200 people, kingdoms / kings / science / wars).
 | Dynamic array, linked list, ring buffer, stack, queue | core/dsa; event logs, action logs, nav |
 | Min-heap / max-heap | scheduler; "hungriest first" |
 | AVL tree | wealth ordering |
-| Hash table (open addressing) | name index |
+| Hash table (separate chaining) | name index |
 | BFS / Dijkstra / A* | path race on the tile map |
 | Reverse BFS on cause graph | "why did this happen" |
 | Family DAG traversal | family tree |
@@ -77,7 +85,7 @@ scenario (200 people, kingdoms / kings / science / wars).
 ## Determinism & tests
 
 Single-threaded, integer sim state, own RNG streams, tie-breakers on every ordering. Tracing on/off
-produces identical results and the same state hash. 167 unit tests plus a 22-stage GUI interaction
+produces identical results and the same state hash. 169 unit tests plus a 25-stage GUI interaction
 suite (`--uitest`) that drives the real message paths.
 
 ## Credits & licence

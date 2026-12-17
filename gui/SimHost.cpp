@@ -4,6 +4,7 @@
 #include "core/humans/PopulationGen.h"
 #include "core/humans/Templates.h"
 #include "core/persistence/SaveLoad.h"
+#include <cwctype>
 #include <fstream>
 #include <sstream>
 
@@ -107,13 +108,19 @@ void SimHost::collectFeed() {
         // Some narrator lines already start with "Day N: "; the feed adds the day itself.
         const std::wstring dayPrefix = L"Day " + std::to_wstring(e.tick) + L": ";
         if (said.compare(0, dayPrefix.size(), dayPrefix) == 0) said = said.substr(dayPrefix.size());
+        if (!said.empty()) said[0] = (wchar_t)towupper(said[0]);
         it.text = L"Day " + std::to_wstring(e.tick) + L" · " + said;
         feed.push_back(std::move(it));
     }
 }
 
 bool SimHost::save(const std::wstring& path) const {
-    return SaveLoad::save(*sim_, narrow(path));
+    // Open with the wide path: a UTF-8 std::string path breaks for folders with accents on Windows.
+    std::ofstream out(path.c_str(), std::ios::binary);
+    if (!out) return false;
+    out << SaveLoad::toJson(*sim_);
+    out.close();                                       // a full disk shows up here, not earlier
+    return !out.fail();
 }
 
 bool SimHost::load(const std::wstring& path) {
@@ -131,6 +138,8 @@ bool SimHost::load(const std::wstring& path) {
     std::unique_ptr<Ecology> oldEco = std::move(ecology_);
     std::unique_ptr<Wildfire> oldFire = std::move(wildfire_);
     std::unique_ptr<HumanSystem> oldHum = std::move(humanSys_);
+    const bool oldPolitics = politics_;
+    politics_ = true;                                  // wire the kingdoms; the save says if they are on
     sim_ = std::make_unique<Simulation>(seed, 0);
     wireSystems();
     if (!SaveLoad::fromJson(*sim_, text)) {
@@ -138,9 +147,13 @@ bool SimHost::load(const std::wstring& path) {
         ecology_ = std::move(oldEco);
         wildfire_ = std::move(oldFire);
         humanSys_ = std::move(oldHum);
-        lastError_ = "the save file does not match this version";
+        politics_ = oldPolitics;
+        lastError_ = "the file is damaged or was not saved by this program";
         return false;
     }
+    politics_ = sim_->politics().enabled;
+    worldW_ = sim_->world().width();
+    worldH_ = sim_->world().height();
     seed_ = seed;
     family_.build(sim_->humans());
     names_.reset();

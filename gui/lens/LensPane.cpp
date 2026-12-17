@@ -5,6 +5,7 @@
 #include "Assets.h"
 #include "Theme.h"
 #include "MapView.h"     // WM_APP_SELECT
+#include <algorithm>
 #include <cstdio>
 #include <cwctype>
 
@@ -54,7 +55,7 @@ void CLensTabs::OnPaint() {
         CFont* of2 = dc.SelectObject(&infoFont_);                  // info subtext: what this tab is for
         dc.SetTextColor(i == sel ? theme::lCurrentRef : (d ? RGB(0xC9, 0xD4, 0xDF) : RGB(0x6B, 0x7C, 0x8F)));
         CRect ir(r.left + 2, r.top + 21, r.right - 2, r.bottom - 3);
-        dc.DrawText(tabInfo(vv), &ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        dc.DrawText(tabInfo(vv), &ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);   // "&" is text here
         dc.SelectObject(of2);
     }
     dc.FillSolidRect(CRect(rc.left, rc.bottom - 1, rc.right, rc.bottom), theme::lRuleRef);
@@ -81,6 +82,8 @@ BEGIN_MESSAGE_MAP(CLensPane, CWnd)
     ON_BN_CLICKED(IDC_LNEXT, &CLensPane::OnNext)
     ON_BN_CLICKED(IDC_LLAST, &CLensPane::OnLast)
     ON_BN_CLICKED(IDC_LSPEED, &CLensPane::OnSpeed)
+    ON_BN_CLICKED(IDC_LSMALLER, &CLensPane::OnSmaller)
+    ON_BN_CLICKED(IDC_LLARGER, &CLensPane::OnLarger)
     ON_CONTROL_RANGE(BN_CLICKED, IDC_LDIG0, IDC_LDIG7, &CLensPane::OnDigest)
 END_MESSAGE_MAP()
 
@@ -109,7 +112,6 @@ BOOL CLensPane::create(CWnd* parent, SimHost* host) {
     tabs_.Create(WS_CHILD | WS_VISIBLE | TCS_FOCUSNEVER | TCS_MULTILINE, CRect(0, 0, 10, 10), this, IDC_LENS_TABS);
     tabFont_.CreatePointFont(100, L"Segoe UI");
     tabs_.infoFont_.CreatePointFont(80, L"Segoe UI");
-    digFont_.CreatePointFont(80, L"Segoe UI");
     tabs_.SetFont(&tabFont_);                                  // tab widths are measured in the painted font
     tabs_.SetPadding(CSize(10, 3));
     { int nt; const View* ct = curatedTabs(nt);
@@ -124,7 +126,6 @@ BOOL CLensPane::create(CWnd* parent, SimHost* host) {
     feed_.attach(host_);
     for (int i = 0; i < 8; ++i) {
         digest_[i].Create(L"", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, CRect(0, 0, 10, 10), this, IDC_LDIG0 + i);
-        digest_[i].SetFont(&digFont_);       // 8.5 pt so 3-digit cumulative totals fit the chip
         styleButton(digest_[i]);
     }
     struct B { CMFCButton* b; const wchar_t* text; UINT id; const wchar_t* tip; const wchar_t* img; const wchar_t* dis; };
@@ -136,7 +137,9 @@ BOOL CLensPane::create(CWnd* parent, SimHost* host) {
         {&play_, L"Play", IDC_LPLAY, L"Play the algorithm (Space)", L"play_4A90C8_16", nullptr},
         {&next_, L"", IDC_LNEXT, L"Next step (Right)", L"chevron_right_4A90C8_16", L"chevron_right_B8C7D6_16"},
         {&last_, L"", IDC_LLAST, L"Last step", L"next_4A90C8_16", L"next_B8C7D6_16"},
-        {&speed_, L"1x", IDC_LSPEED, L"Animation speed", nullptr, nullptr}};
+        {&speed_, L"1x", IDC_LSPEED, L"Animation speed", nullptr, nullptr},
+        {&smaller_, L"A-", IDC_LSMALLER, L"Normal text (-)", nullptr, nullptr},
+        {&larger_, L"A+", IDC_LLARGER, L"Larger text (+)", nullptr, nullptr}};
     for (const B& b : bs) {
         b.b->Create(b.text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, CRect(0, 0, 10, 10), this, b.id);
         b.b->SetFont(&font_);
@@ -144,6 +147,7 @@ BOOL CLensPane::create(CWnd* parent, SimHost* host) {
         styleButton(*b.b);
         if (b.img) b.b->SetImage(assets::icon(b.img), FALSE, nullptr, assets::icon(b.dis), TRUE);
     }
+    setLargeText(false);
     // pseudocode is loaded on first paint: the data folder is known only once the world exists
     SetTimer(ANIM_TIMER, 30, nullptr);
     lastMs_ = GetTickCount64();
@@ -157,6 +161,20 @@ void CLensPane::styleButton(CMFCButton& b) {
     b.SetFaceColor(theme::lBgRef, TRUE);
     b.SetTextColor(theme::lTextRef);
     b.SetTextHotColor(theme::lCurrentRef);
+}
+
+// One number, zoom_, sizes the text of every diagram, the notes and the story log: normal or 125%.
+// The tabs and buttons keep their size, so the diagram keeps its room.
+void CLensPane::setLargeText(bool large) {
+    zoom_ = large ? 1.25f : 1.0f;
+    digFont_.DeleteObject();
+    digFont_.CreatePointFont((int)(80 * zoom_), L"Segoe UI");
+    for (CMFCButton& b : digest_) b.SetFont(&digFont_);
+    feed_.setTextSize(zoom_);
+    smaller_.EnableWindow(large);
+    larger_.EnableWindow(!large);
+    layout();
+    Invalidate(FALSE);
 }
 
 void CLensPane::loadCode() {
@@ -282,6 +300,22 @@ void CLensPane::home() {
     navigate(NavEntry{View::Home, -1, -1}, false);
 }
 
+void CLensPane::resetForNewWorld() {
+    backStack_.clear();
+    fwdStack_.clear();
+    playing_ = false;
+    static_cast<HashView&>(*views_[(int)View::Hash]).setQuery(L"");
+    static_cast<PathView&>(*views_[(int)View::Path]).setTiles(TileCoord{-1, -1}, TileCoord{-1, -1});
+    find_.SetWindowText(L"");
+    digestFilter_ = -1;
+    feed_.setFilter(-1);
+    cur_ = NavEntry{};
+    rebuild(true);
+    syncControls();
+    refreshFeed();
+    Invalidate(FALSE);
+}
+
 void CLensPane::openTab(View v) {
     NavEntry e = cur_;
     e.view = v;
@@ -314,6 +348,25 @@ void CLensPane::doFind() {
     while (!q.empty() && q.back() == L' ') q.pop_back();
     while (!q.empty() && q.front() == L' ') q.erase(q.begin());
     if (q.empty()) return;
+    // Be forgiving about what was typed: any case, the start of a name, or a number (40 or #40).
+    // The lookup that is shown stays the real one: it runs on the full name found here.
+    const DynArray<Human>& hs = host_->sim().humans();
+    if (host_->names().find(hs, narrow(q)) < 0) {
+        const std::wstring digits = q[0] == L'#' ? q.substr(1) : q;
+        int best = -1, bestRank = 99;
+        if (!digits.empty() && digits.size() < 7 && digits.find_first_not_of(L"0123456789") == std::wstring::npos) {
+            const int id = _wtoi(digits.c_str());
+            if ((size_t)id < hs.size()) best = id;
+        } else {
+            for (size_t i = 0; i < hs.size(); ++i) {
+                const std::wstring name = widen(hs[i].name);
+                if (name.size() < q.size() || _wcsnicmp(name.c_str(), q.c_str(), q.size()) != 0) continue;
+                const int rank = (name.size() == q.size() ? 0 : 2) + (hs[i].alive ? 0 : 1);   // whole name first, then the living
+                if (rank < bestRank) { bestRank = rank; best = (int)i; }
+            }
+        }
+        if (best >= 0) { q = widen(hs[(size_t)best].name); find_.SetWindowText(q.c_str()); }
+    }
     HashView& hv = static_cast<HashView&>(*views_[(int)View::Hash]);
     hv.setQuery(q);
     const tge::HumanId id = host_->names().find(host_->sim().humans(), narrow(q));
@@ -365,6 +418,7 @@ void CLensPane::stepBy(int delta) {
 void CLensPane::setPlaying(bool on) {
     playing_ = on;
     stepCarry_ = 0;
+    lastMs_ = GetTickCount64();          // time before Play was pressed must not count as animation time
     syncControls();
 }
 
@@ -382,9 +436,14 @@ void CLensPane::OnSpeed() {
 }
 
 bool CLensPane::handleKey(UINT vk, bool lensFocus) {
-    if (vk >= '1' && vk <= '0' + (UINT)View::COUNT) { openTab((View)(vk - '1')); return true; }
-    if (vk == VK_OEM_PLUS || vk == VK_ADD) { zoom_ = 1.25f; layout(); Invalidate(FALSE); return true; }
-    if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) { zoom_ = 1.0f; layout(); Invalidate(FALSE); return true; }
+    if (vk >= '0' && vk <= '9') {                     // 1..9, 0 = the first ten tabs, in the order on screen
+        int nt; const View* ct = curatedTabs(nt);
+        const int i = vk == '0' ? 9 : (int)(vk - '1');
+        if (i < nt) openTab(ct[i]);
+        return true;
+    }
+    if (vk == VK_OEM_PLUS || vk == VK_ADD) { OnLarger(); return true; }
+    if (vk == VK_OEM_MINUS || vk == VK_SUBTRACT) { OnSmaller(); return true; }
     if (vk == 'C') { showCode_ = !showCode_; layout(); Invalidate(FALSE); return true; }
     if (vk == 'F') { focusFind(); return true; }
     if (!lensFocus) return false;
@@ -397,7 +456,8 @@ bool CLensPane::handleKey(UINT vk, bool lensFocus) {
 void CLensPane::OnTimer(UINT_PTR id) {
     if (id != ANIM_TIMER) return;
     const ULONGLONG now = GetTickCount64();
-    const double dt = (now - lastMs_) / 1000.0;
+    double dt = (now - lastMs_) / 1000.0;
+    if (dt > 0.25) dt = 0.25;            // after a slow frame go on from here instead of skipping steps
     lastMs_ = now;
     if (!playing_) return;
     stepCarry_ += dt * SPEEDS[speedIdx_] / 0.6;          // 1x = one tick every 0.6 s
@@ -423,9 +483,17 @@ void CLensPane::layout() {
     GetClientRect(&rc);
     if (rc.Width() <= 0 || !tabs_.GetSafeHwnd()) return;
     if (playing_) showCode_ = true;      // animation always shows the executing pseudocode line
+    // layout() runs on every paint: touch a child only when it really moves. MoveWindow repaints the
+    // child even at the same place, which made every frame redraw all 20 controls.
+    auto place = [&](CWnd& w, int x, int y, int cx, int cy) {
+        CRect now;
+        w.GetWindowRect(&now);
+        ScreenToClient(&now);
+        if (now != CRect(x, y, x + cx, y + cy)) w.MoveWindow(x, y, cx, cy);
+    };
     const int m = theme::margin;
-    back_.MoveWindow(m, 8, 32, 28);
-    fwd_.MoveWindow(m + 36, 8, 32, 28);
+    place(back_, m, 8, 32, 28);
+    place(fwd_, m + 36, 8, 32, 28);
     {   // Multiline tabs at a readable 9.5 pt. Rows wrap when items are inserted at the final
         // width, so re-insert only on width change. NEVER resize per paint: shrinking a child
         // invalidates the exposed parent strip, which repaints, which would resize again -- an
@@ -434,6 +502,7 @@ void CLensPane::layout() {
             tabWidth_ = rc.Width();
             tabs_.MoveWindow(8, theme::headerH, rc.Width() - 16, 3 * theme::tabsH + 8);
             tabs_.DeleteAllItems();
+            tabs_.SetMinTabWidth(rc.Width() / 8);              // always two rows, so every subtext fits
             { int nt; const View* ct = curatedTabs(nt);
               for (int i = 0; i < nt; ++i) tabs_.InsertItem(i, tabLabel(ct[i])); }
             tabs_.SetCurSel(curatedIndex(cur_.view));
@@ -450,27 +519,42 @@ void CLensPane::layout() {
             tabs_.MoveWindow(8, theme::headerH, rc.Width() - 16, tabsHeight_);
         }
     }
-    find_.MoveWindow(rc.Width() - m - 200, 10, 200, 24);           // always in the header: F jumps here
-    const int feedH = theme::feedH;                                // story log docked at the bottom
-    const int feedTop = rc.bottom - feedH;
-    const int dw = (rc.Width() - 2 * m - 3 * 4) / 4;               // 4 chips x 2 rows: totals fit
-    for (int i = 0; i < 8; ++i)
-        digest_[i].MoveWindow(m + (i % 4) * (dw + 4), feedTop + 18 + (i / 4) * 24, dw, 22);
-    feed_.MoveWindow(m, feedTop + 70, rc.Width() - 2 * m, feedH - 70);
-    facts_ = CRect(0, feedTop - theme::factsH, rc.right, feedTop);
-    footer_ = CRect(0, facts_.top - theme::footerH, rc.right, facts_.top);
-    const int by = footer_.top + 8;
-    first_.MoveWindow(m, by, 32, 28);
-    prev_.MoveWindow(m + 36, by, 32, 28);
-    play_.MoveWindow(m + 72, by, 84, 28);
-    next_.MoveWindow(m + 160, by, 32, 28);
-    last_.MoveWindow(m + 196, by, 32, 28);
-    speed_.MoveWindow(m + 236, by, 44, 28);
+    place(find_, rc.Width() - m - 160, 10, 160, 24);           // always in the header: F jumps here
+    place(smaller_, rc.Width() - m - 252, 8, 30, 28);
+    place(larger_, rc.Width() - m - 220, 8, 30, 28);
+    const auto big = [&](int v) { return (int)(v * zoom_); };  // heights that hold text grow with it
+    const bool anim = view().stepCount() > 0;
     const auto& lines = code_[(int)cur_.view];
     int codeH = 0;
     if (showCode_ && !lines.empty()) codeH = (int)(lines.size() * 18 * zoom_) + 12;
+    // Story log docked at the bottom. In a short window, or with pseudocode open, the diagram needs
+    // the room more: the log shrinks, down to its filter buttons.
+    const int diagramTop = theme::headerH + tabsHeight_ + big(20);
+    const int room = rc.bottom - big(theme::feedH) - big(theme::factsH) - (anim ? theme::footerH : 0) - codeH - 8 - diagramTop;
+    const int wanted = zoom_ > 1.0f ? 323 : 280;              // 323: where large text fits every diagram
+    feedH_ = big(theme::feedH) - (room < wanted ? wanted - room : 0);
+    const int least = zoom_ > 1.0f ? big(100) : 72;           // larger text: always keep a line of the story in view
+    if (feedH_ < least) feedH_ = least;
+    const int feedH = feedH_;
+    const int feedTop = rc.bottom - feedH;
+    const int dw = (rc.Width() - 2 * m - 3 * 4) / 4;               // 4 chips x 2 rows: totals fit
+    for (int i = 0; i < 8; ++i)
+        place(digest_[i], m + (i % 4) * (dw + 4), feedTop + big(18) + (i / 4) * big(24), dw, big(22));
+    place(feed_, m, feedTop + big(70), rc.Width() - 2 * m, feedH - big(70));
+    facts_ = CRect(0, feedTop - big(theme::factsH), rc.right, feedTop);
+    // Views without an animation do not need the step controls: the diagram gets that space.
+    footer_ = CRect(0, facts_.top - (anim ? theme::footerH : 0), rc.right, facts_.top);
+    for (CMFCButton* b : {&first_, &prev_, &play_, &next_, &last_, &speed_})
+        if (((b->GetStyle() & WS_VISIBLE) != 0) != anim) b->ShowWindow(anim ? SW_SHOWNA : SW_HIDE);
+    const int by = footer_.top + 8;
+    place(first_, m, by, 32, 28);
+    place(prev_, m + 36, by, 32, 28);
+    place(play_, m + 72, by, 84, 28);
+    place(next_, m + 160, by, 32, 28);
+    place(last_, m + 196, by, 32, 28);
+    place(speed_, m + 236, by, 44, 28);
     codeRect_ = CRect(0, footer_.top - codeH, rc.right, footer_.top);
-    diagram_ = CRect(m, theme::headerH + tabsHeight_ + 20, rc.right - m, codeRect_.top - 8);
+    diagram_ = CRect(m, diagramTop, rc.right - m, codeRect_.top - 8);
 }
 
 LRESULT CLensPane::OnAppSelect(WPARAM w, LPARAM l) {
@@ -497,10 +581,18 @@ void CLensPane::refreshFeed() {
             if (DIG_CLS[i] < 0 || it.type == DIG_CLS[i]) ++counts[i];
     for (int i = 0; i < 8; ++i) {
         const bool active = DIG_CLS[i] == digestFilter_;
-        digest_[i].SetWindowText((std::wstring(DIG_LBL[i]) + L" " + std::to_wstring(counts[i])).c_str());
+        const std::wstring label = std::wstring(DIG_LBL[i]) + L" " + std::to_wstring(counts[i]);
+        CString shown;
+        digest_[i].GetWindowText(shown);
+        const COLORREF ink = active ? theme::lCurrentRef : theme::lTextRef;
+        if (label == (LPCWSTR)shown && digestInk_[i] == ink) continue;     // runs every frame: skip what did not change
+        digestInk_[i] = ink;
+        digest_[i].SetWindowText(label.c_str());
         digest_[i].SetFaceColor(active ? RGB(0xC6, 0xE2, 0xF7) : theme::lBgRef, TRUE);
-        digest_[i].SetTextColor(active ? theme::lCurrentRef : theme::lTextRef);
-        digest_[i].SetTooltip((std::wstring(L"Show only ") + DIG_LBL[i] + L" events in the story log").c_str());
+        digest_[i].SetTextColor(ink);
+        digest_[i].SetTooltip(i == 0 ? L"Show every event in the story log"
+                                     : (std::wstring(L"Show only ") + DIG_LBL[i] + L" events in the story log").c_str());
+        digest_[i].Invalidate(FALSE);
     }
 }
 
@@ -535,16 +627,19 @@ void CLensPane::render(CDC& dc, const CRect& rc) {
     if (c.personValid()) crumb += L"  ›  " + personLabel(*host_, cur_.person);
     if (cur_.view != View::Home) crumb += std::wstring(L"  ›  ") + viewName(cur_.view);
     if (cur_.view == View::Causes && c.eventValid()) crumb += L" #" + std::to_wstring(cur_.event);
-    d.text(crumb, RectF(96, 0, (REAL)rc.Width() - 330, (REAL)theme::headerH), d.title.get(), theme::lText);
+    LensDraw fixed(g, 1.0f, mouse, hits_);              // header and step counter sit between buttons: one size
+    fixed.text(crumb, RectF(96, 0, (REAL)rc.Width() - 96 - theme::margin - 258, (REAL)theme::headerH), fixed.title.get(), theme::lText);
     d.rule(0, (REAL)theme::headerH - 1, (REAL)rc.Width());
     if (HICON search = assets::icon(L"search_6B7C8F_16"))          // magnifier left of the Find box
-        ::DrawIconEx(dc.GetSafeHdc(), rc.Width() - theme::margin - 224, 14, search, 16, 16, 0, nullptr, DI_NORMAL);
+        ::DrawIconEx(dc.GetSafeHdc(), rc.Width() - theme::margin - 182, 14, search, 16, 16, 0, nullptr, DI_NORMAL);
     // beginner aid: one plain-language line saying what the active view shows
-    d.text(tabInfo(cur_.view), RectF((REAL)theme::margin, (REAL)(theme::headerH + tabsHeight_ + 2),
-         (REAL)rc.Width() - 2 * theme::margin, 16), d.note.get(), 0xFF6B7C8F);
+    d.text(viewHelp(cur_.view), RectF((REAL)theme::margin, (REAL)(theme::headerH + tabsHeight_ + 2),
+         (REAL)rc.Width() - 2 * theme::margin, d.px(16)), d.note.get(), 0xFF6B7C8F);
     // the story log docked at the bottom of this pane
-    d.rule(0, (REAL)(rc.bottom - theme::feedH - 1), (REAL)rc.Width());
-    std::wstring hint = L"STORY SO FAR  ·  totals since day 0 above  ·  click a chip to filter, a line for who/why";
+    d.rule(0, (REAL)(rc.bottom - feedH_ - 1), (REAL)rc.Width());
+    std::wstring hint = host_ && host_->ready() && host_->feed.empty()
+        ? L"STORY SO FAR  ·  nothing has happened yet: press Run to start"
+        : L"STORY SO FAR  ·  click a button to filter, click a line to see who and why";
     if (digestFilter_ >= 0 && host_ && host_->ready()) {
         int fi = 0; for (int i = 0; i < 8; ++i) if (DIG_CLS[i] == digestFilter_) fi = i;
         int total = 0, topActor = -1, topCount = 0; tge::Tick last = -1;
@@ -562,15 +657,20 @@ void CLensPane::render(CDC& dc, const CRect& rc) {
         if (topActor >= 0) hint += L" · top: " + personLabel(*host_, topActor) + L" (" + std::to_wstring(topCount) + L")";
         hint += L" · click a line for who/why";
     }
-    d.text(hint, RectF((REAL)theme::margin, (REAL)(rc.bottom - theme::feedH + 2),
-         (REAL)rc.Width() - 2 * theme::margin, 16), d.note.get(), 0xFF6B7C8F);
+    d.text(hint, RectF((REAL)theme::margin, (REAL)(rc.bottom - feedH_ + 2),
+         (REAL)rc.Width() - 2 * theme::margin, d.px(16)), d.note.get(), 0xFF6B7C8F);
 
     // Diagram.
     const RectF area((REAL)diagram_.left, (REAL)diagram_.top, (REAL)diagram_.Width(), (REAL)diagram_.Height());
     if (host_ && host_->ready()) {
         g.SetClip(area);
-        view().draw(d, area, c, step_);
+        // The diagram grows with its room: 589 x 258 is the space it needs at normal size. A+ does not push it
+        // further than that, because boxes would collide if their text outgrew them.
+        const float fit = (std::min)(area.Width / 589.0f, area.Height / 258.0f);
+        LensDraw dd(g, (std::max)(1.0f, (std::min)(fit, 2.0f)), mouse, hits_);
+        view().draw(dd, area, c, step_);
         g.ResetClip();
+        d.hovered = dd.hovered;
     }
     hovered_ = d.hovered;
 
@@ -596,12 +696,9 @@ void CLensPane::render(CDC& dc, const CRect& rc) {
     }
 
     // Footer: step counter; facts strip.
-    d.rule(0, (REAL)footer_.top, (REAL)rc.Width());
     const int n = (int)view().stepCount();
-    const std::wstring stepText = n > 0 ? L"step " + std::to_wstring(step_) + L"/" + std::to_wstring(n) +
-                                              L"  ·  " + SPEED_TEXT[speedIdx_]
-                                        : L"no animation in this view";
-    d.text(stepText, RectF((REAL)theme::margin + 296, (REAL)footer_.top, 260, (REAL)footer_.Height()), d.monoSmall.get(),
+    if (n > 0) d.rule(0, (REAL)footer_.top, (REAL)rc.Width());
+    if (n > 0) fixed.text(L"step " + std::to_wstring(step_) + L"/" + std::to_wstring(n) + L"  ·  " + SPEED_TEXT[speedIdx_], RectF((REAL)theme::margin + 296, (REAL)footer_.top, 260, (REAL)footer_.Height()), fixed.monoSmall.get(),
            theme::lDim);
     d.rule(0, (REAL)facts_.top, (REAL)rc.Width());
     d.text(view().facts(c, step_), RectF((REAL)theme::margin, (REAL)facts_.top, (REAL)rc.Width() - 2 * theme::margin,
@@ -638,12 +735,15 @@ void CLensPane::OnPaint() {
 }
 
 void CLensPane::OnMouseMove(UINT, CPoint pt) {
-    mouse_ = pt;
     int now = -1;
     for (size_t i = 0; i < hits_.size(); ++i)
         if (hits_[i].r.Contains((REAL)pt.x, (REAL)pt.y)) now = (int)i;
     const bool chart = views_[(int)cur_.view] && views_[(int)cur_.view]->wantsHover();   // charts track the mouse
-    if (now != hovered_ || now >= 0 || chart) Invalidate(FALSE);
+    // Repaint when the mouse enters or leaves something, not on every pixel: a moving mouse could
+    // otherwise keep the window painting and hold up the animation timer.
+    if (now == hovered_ && !chart) return;
+    mouse_ = pt;
+    Invalidate(FALSE);
 }
 
 void CLensPane::OnLButtonDown(UINT, CPoint pt) {

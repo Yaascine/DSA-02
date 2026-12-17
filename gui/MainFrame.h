@@ -28,6 +28,7 @@ struct ShotOptions {
     int route[4] = {-1, -1, -1, -1};   // --route sx,sy,gx,gy: the Path view tiles
     int mouse[2] = {-1, -1};           // --mouse x,y: Lens-pane client point for hover shots (charts)
     int zoom = 0;                      // --zoom px: map tile size for the shot (8/16/24/32/48)
+    bool large = false;                // --large: large text on the right side
     int fire[3] = {-1, -1, 0};         // --fire x,y,day: God Mode StartFire on that tile on that day (shots)
     bool uitest = false;               // --uitest: drive the real message paths and log PASS/FAIL
     bool legacy = false;               // --legacy: the pinned 64x64 demo world (politics off)
@@ -36,7 +37,8 @@ struct ShotOptions {
 void darkMenusAppMode();         // uxtheme ForceDark before the first window exists (App calls it)
 
 // The five pure-algorithm demos removed from the curated tab strip (Phase 14), kept in View>Algorithms.
-enum : UINT { ID_VIEW_WEALTH = 32901, ID_VIEW_HEAPS, ID_VIEW_PATH, ID_VIEW_GRID, ID_VIEW_SORTING };
+enum : UINT { ID_VIEW_WEALTH = 32901, ID_VIEW_HEAPS, ID_VIEW_PATH, ID_VIEW_GRID, ID_VIEW_SORTING,
+              ID_FILE_RESTART, ID_HELP_GUIDE, ID_MAP_ZOOMIN, ID_MAP_ZOOMOUT, ID_MAP_FIT };
 
 struct TopMenuItem { std::wstring text; };   // owner-drawn menu-bar label (dark band)
 
@@ -59,6 +61,7 @@ class CMainFrame : public CFrameWnd {
     int speed_ = 1;
     double carry_ = 0;
     ULONGLONG lastMs_ = 0;
+    ULONGLONG lensMs_ = 0;        // when the right side was last refreshed while running
     int frames_ = 0;
     ULONGLONG fpsFrom_ = 0;
     int fps_ = 0;
@@ -70,6 +73,9 @@ class CMainFrame : public CFrameWnd {
     tge::TileCoord pickA_{-1, -1};
     void startPathPick();
     bool ready_ = false;
+    bool startLegacy_ = false;         // what the command line asked for: New world goes back to it
+    bool uiTest_ = false;              // --uitest: no dialog may wait for a person
+    bool familyOn_ = false;            // the Family tab is open: the map rings the relatives
     bool legacy_ = false;              // --legacy / --shot --legacy: pinned 64x64 demo world
 
     void buildMenu();
@@ -79,9 +85,11 @@ class CMainFrame : public CFrameWnd {
     void updateStatusBar();
     void select(tge::HumanId id, int source);
     std::wstring dataDir() const;
+    void worldReplaced();              // after New / Restart / Load: drop everything that pointed at the old world
 
 public:
     bool initWorld(uint64_t seed);
+    void setLegacy(bool on) { legacy_ = startLegacy_ = on; }
     bool takeShot(const ShotOptions& o);
     bool runUiTest();                // --uitest: drive the real message paths, log PASS/FAIL per stage
     void refreshDarkMenus();       // re-apply after ShowWindow: the theme flush needs a visible window
@@ -107,6 +115,15 @@ protected:
     afx_msg void OnSpeed5();
     afx_msg void OnSpeed20();
     afx_msg void OnFileNew();
+    afx_msg void OnFileRestart();
+    afx_msg void OnGuide();
+    afx_msg void OnMapZoomIn() { world_.map.zoomBy(1); }
+    afx_msg void OnMapZoomOut() { world_.map.zoomBy(-1); }
+    afx_msg void OnMapFit() { world_.map.fitIsland(); }
+    afx_msg void OnUpdateRun(CCmdUI* ui) { ui->SetRadio(running_); }
+    afx_msg void OnUpdatePause(CCmdUI* ui) { ui->SetRadio(!running_); }
+    afx_msg void OnUpdateStep(CCmdUI* ui) { ui->Enable(!running_); }
+    afx_msg void OnUpdateSpeed(CCmdUI* ui);
     afx_msg void OnFileSave();
     afx_msg void OnFileOpen();
     afx_msg void OnGodFire();

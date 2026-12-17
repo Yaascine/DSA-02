@@ -44,13 +44,12 @@ void HomeView::draw(LensDraw& d, const RectF& area, const LensContext& c, int) {
     wchar_t load[16];
     swprintf_s(load, L"%.2f", (double)names.size() / (double)names.bucketCount());
 
-    d.text(L"Live system map: every number is read from the running program right now.",
-           RectF(area.X, area.Y, area.Width, d.px(20)), d.note.get(), theme::lDim);
-    const float top = area.Y + d.px(28);
-    const float colW = area.Width / 3, bw = colW - d.px(36), bh = d.px(44);
-    const float rowH = (area.Height - d.px(28)) / 4;
+    const float top = area.Y + d.px(4);
+    const float colW = area.Width / 3, bw = colW - d.px(28);
+    const float rowH = (area.Height - d.px(4)) / 4;
+    const float bh = rowH - d.px(12) < d.px(44) ? rowH - d.px(12) : d.px(44);   // small window: thinner boxes, never touching
     auto box = [&](int col, int row) {
-        return RectF(area.X + col * colW + d.px(18), top + row * rowH + (rowH - bh) / 2, bw, bh);
+        return RectF(area.X + col * colW + d.px(14), top + row * rowH + (rowH - bh) / 2, bw, bh);
     };
     const RectF world = box(0, 0), humans = box(1, 0), events = box(2, 0);
     const RectF sched = box(0, 1), family = box(1, 1), causes = box(2, 1);
@@ -71,7 +70,7 @@ void HomeView::draw(LensDraw& d, const RectF& area, const LensContext& c, int) {
            &tEvents, L"Open the selected person's linked list");
     d.node(sched, L"Scheduler · MinHeap\n" + num(sim.scheduler().size()) + L" waiting", N, f, &tHeaps,
            L"Open Heaps (min and max)");
-    d.node(family, L"Family · DAG + children index\n" + num(parentLinks) + L" parent links", N, f, &tFamily,
+    d.node(family, L"Family tree · DAG\n" + num(parentLinks) + L" parent links", N, f, &tFamily,
            L"Open the family tree (BFS)");
     d.node(causes, L"Cause graph · Graph\n" + num(h.causeGraph().nodeSlots()) + L" V / " +
                    num(h.causeGraph().edgeCount()) + L" E", N, f, &tCauses, L"Open the cause graph (reverse BFS)");
@@ -88,7 +87,7 @@ void HomeView::draw(LensDraw& d, const RectF& area, const LensContext& c, int) {
     for (size_t i = 0; i < hs.size(); ++i)
         if (const RingBuffer<ActionLogEntry>* lg = c.host->humanSystem().actionLog((HumanId)i))
             if (!lg->empty()) { ++logs; writes += lg->writes(); }   // ancestors never decide: their rings stay empty
-    d.node(actions, L"Action logs · RingBuffer × " + num(logs) + L"\n16 slots each · " + num((size_t)writes) + L" writes",
+    d.node(actions, L"Actions · RingBuffer × " + num(logs) + L"\n16 slots each · " + num((size_t)writes) + L" writes",
            N, f, &tActions, L"Open Actions (the selected person's ring)");
     d.node(nav, L"Lens navigation · Stack × 2\nback " + std::to_wstring(c.backDepth) + L" · fwd " +
                 std::to_wstring(c.forwardDepth), NodeStyle::Current, f);
@@ -104,7 +103,7 @@ void HomeView::draw(LensDraw& d, const RectF& area, const LensContext& c, int) {
     d.arrow(topOf(sched), bottom(world));            // timed world events
     d.arrow(bottom(family), topOf(avl));             // people ranked by wealth
     d.arrow(right(avl), left(heap));                 // people ordered by hunger
-    d.pointer(L"you are here", topOf(nav), true);
+    if (rowH - bh > d.px(36)) d.pointer(L"you are here", topOf(nav), true);   // needs room above the box
 }
 
 std::wstring HomeView::facts(const LensContext& c, int) const {

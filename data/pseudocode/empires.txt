@@ -1,6 +1,6 @@
 for each kingdom f (ascending id):
-  pop = count(living with owner[pos] == f)
-  if king dead or outside f: succeed eldest child, else oldest member
+  pop = count(living with home == f)
+  if king dead or home != f: succeed eldest child, else oldest member
   research += pop/8 + (Writing ? 2 : 0)
   if research >= threshold[t]: tech |= t; record Discovered
   treasury += pop/4 + (Masonry ? 2 : 0) - 2*wars

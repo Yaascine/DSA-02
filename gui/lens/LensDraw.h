@@ -26,7 +26,7 @@ struct HitTarget {
 class LensDraw {
 public:
     Gdiplus::Graphics& g;
-    float zoom;                                  // 1.0, or 1.25 in projector mode
+    float zoom;                                  // text size: 1.0, up to 1.25 for large text (A+)
     Gdiplus::PointF mouse;                       // for hover (from the canvas)
     std::vector<HitTarget>& hits;                // filled while drawing
     int hovered = -1;

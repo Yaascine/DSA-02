@@ -40,13 +40,17 @@ class CLensPane : public CWnd {
     CLensTabs tabs_;
     CMFCButton digest_[8];         // today's per-class counts; click filters the story log
     int digestFilter_ = -1;
+    COLORREF digestInk_[8] = {CLR_INVALID, CLR_INVALID, CLR_INVALID, CLR_INVALID,
+                              CLR_INVALID, CLR_INVALID, CLR_INVALID, CLR_INVALID};   // last colour set
     tge::Tick digestDay_ = 0;
     CFont font_;
     CMFCButton back_, fwd_, first_, prev_, play_, next_, last_, speed_;
+    CMFCButton smaller_, larger_;               // A- / A+ in the header: text size
     CEdit find_;                                // Find-person box (Hash view), cue "Find a person…"
     CFont findFont_;
     CFont tabFont_;              // Segoe UI 9.5: readable tabs, two rows when 14 labels do not fit one
     CFont digFont_;              // 8.5 pt: digest chips fit 3-digit cumulative totals
+    int feedH_ = 176;            // height of the story log; a short window gives some of it to the diagram
     int tabsHeight_ = 60;        // measured tab strip height (one or two rows), set in layout()
     int tabWidth_ = 0;           // width the tab items were inserted at (multiline wraps on insert)
     tge::Stack<NavEntry> backStack_, fwdStack_;
@@ -60,7 +64,7 @@ class CLensPane : public CWnd {
     ULONGLONG lastMs_ = 0;
     bool showCode_ = false;        // pseudocode collapsed by default (C toggles; auto-on while playing)
     bool codeLoaded_ = false;
-    float zoom_ = 1.0f;
+    float zoom_ = 1.0f;            // text size: 1.0, or 1.25 for large text
     std::vector<HitTarget> hits_;
     int hovered_ = -1;
     CPoint mouse_{-1, -1};
@@ -90,8 +94,11 @@ public:
     bool openView(const std::wstring& name);          // --view (case-insensitive tab name)
     void setStep(int k);                              // --step
     void setMouse(CPoint p) { mouse_ = p; Invalidate(FALSE); }   // --mouse (shots of hover states)
+    void setLargeText(bool large);                    // A- / A+, the - and + keys, --large
+    bool largeText() const { return zoom_ > 1.0f; }
     void goBack();
     void goForward();
+    void resetForNewWorld();                          // new / loaded world: old ids and filters mean nothing
     bool handleKey(UINT vk, bool lensFocus);          // keyboard map; true if used
     bool editing() const;                             // the Find box has the keyboard
     void doFind();                                    // Enter in the Find box: NameIndex lookup
@@ -130,6 +137,8 @@ protected:
     afx_msg void OnNext() { setPlaying(false); stepBy(1); }
     afx_msg void OnLast() { setPlaying(false); setStep(1 << 30); }
     afx_msg void OnSpeed();
+    afx_msg void OnSmaller() { setLargeText(false); }
+    afx_msg void OnLarger() { setLargeText(true); }
     afx_msg void OnDigest(UINT id);
     DECLARE_MESSAGE_MAP()
 };

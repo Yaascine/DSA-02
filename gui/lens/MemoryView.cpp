@@ -93,8 +93,8 @@ void MemoryView::draw(LensDraw& d, const RectF& area, const LensContext& c, int 
         const std::wstring feel = m.valence < 0 ? L" −" : (m.valence > 0 ? L" +" : L"");
         const bool isLowest = i == lowest;
         d.text((isLowest ? L"\u25B6 " : L"") + (L"d" + std::to_wstring(m.tick) + L" " + what + (who.empty() ? L"" : L" \u00B7 " + who) + feel),
-               RectF(x + d.px(42), y, colW - d.px(42) - d.px(98), h1), d.note.get(), isLowest ? theme::lPointer : theme::lText);
-        d.bar(RectF(x + colW - d.px(94), y + h1 / 2 - d.px(3), d.px(60), d.px(6)), keep);
+               RectF(x + d.px(42), y, colW - d.px(42) - d.px(78), h1), d.note.get(), isLowest ? theme::lPointer : theme::lText);
+        d.bar(RectF(x + colW - d.px(74), y + h1 / 2 - d.px(3), d.px(40), d.px(6)), keep);
         d.text(std::to_wstring(keep), RectF(x + colW - d.px(30), y, d.px(30), h1), d.monoSmall.get(), theme::lText,
                StringAlignmentFar);
     }

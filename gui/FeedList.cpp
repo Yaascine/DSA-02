@@ -10,22 +10,29 @@
 BEGIN_MESSAGE_MAP(CFeedList, CListCtrl)
     ON_NOTIFY_REFLECT(NM_CUSTOMDRAW, &CFeedList::OnCustomDraw)
     ON_NOTIFY_REFLECT(LVN_GETDISPINFO, &CFeedList::OnGetDispInfo)
+    ON_NOTIFY_REFLECT(LVN_GETINFOTIP, &CFeedList::OnInfoTip)
     ON_NOTIFY_REFLECT(NM_CLICK, &CFeedList::OnClick)
     ON_WM_SIZE()
 END_MESSAGE_MAP()
 
 void CFeedList::attach(SimHost* host) {
     host_ = host;
-    font_.CreatePointFont(105, L"Segoe UI");
-    Gdiplus::FontFamily cascadia(L"Cascadia Mono");
-    monoFont_.CreatePointFont(95, cascadia.IsAvailable() ? L"Cascadia Mono" : L"Consolas");
-    SetFont(&font_);
+    setTextSize(1.0f);
     SetBkColor(theme::lBgRef);          // the feed lives in the light Lens pane now
     SetTextBkColor(theme::lBgRef);
     SetTextColor(theme::lTextRef);
-    SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_INFOTIP);
     InsertColumn(0, L"Narrator", LVCFMT_LEFT, 600);
-    SetWindowTheme(GetSafeHwnd(), L"DarkMode_Explorer", nullptr);   // dark scroll bar (Windows 10 1809+)
+    SetWindowTheme(GetSafeHwnd(), L"Explorer", nullptr);   // light scroll bar: the log sits in the light pane
+}
+
+void CFeedList::setTextSize(float zoom) {
+    font_.DeleteObject();
+    monoFont_.DeleteObject();
+    font_.CreatePointFont((int)(105 * zoom), L"Segoe UI");
+    Gdiplus::FontFamily cascadia(L"Cascadia Mono");
+    monoFont_.CreatePointFont((int)(95 * zoom), cascadia.IsAvailable() ? L"Cascadia Mono" : L"Consolas");
+    SetFont(&font_);
 }
 
 const FeedItem* CFeedList::itemAt(int row) const {
@@ -36,6 +43,7 @@ const FeedItem* CFeedList::itemAt(int row) const {
 void CFeedList::refresh() {
     if (!host_ || shown_ == host_->feed.size()) return;
     shown_ = host_->feed.size();
+    SetItemState(-1, 0, LVIS_SELECTED);                           // rows move down: the old highlight would be wrong
     filtered_.clear();
     for (size_t i = host_->feed.size(); i-- > 0;)                 // newest first
         if (filter_ < 0 || host_->feed[i].type == filter_) filtered_.push_back(i);
@@ -62,7 +70,8 @@ void CFeedList::OnCustomDraw(NMHDR* nm, LRESULT* result) {
             CDC* dc = CDC::FromHandle(cd->nmcd.hdc);
             CRect rc;
             GetItemRect(row, &rc, LVIR_BOUNDS);
-            const bool sel = (cd->nmcd.uItemState & CDIS_SELECTED) != 0;
+            // uItemState reports CDIS_SELECTED for every row under LVS_SHOWSELALWAYS: ask the list instead
+            const bool sel = GetItemState(row, LVIS_SELECTED) != 0;
             dc->FillSolidRect(&rc, sel ? RGB(0xC6, 0xE2, 0xF7)
                                        : (row % 2 ? RGB(0xF1, 0xF5, 0xF9) : theme::lBgRef));  // zebra rows
             if (it) {
@@ -102,6 +111,12 @@ void CFeedList::OnCustomDraw(NMHDR* nm, LRESULT* result) {
         }
     }
     *result = CDRF_DODEFAULT;
+}
+
+void CFeedList::OnInfoTip(NMHDR* nm, LRESULT* result) {
+    NMLVGETINFOTIP* tip = reinterpret_cast<NMLVGETINFOTIP*>(nm);
+    if (const FeedItem* it = itemAt(tip->iItem)) lstrcpyn(tip->pszText, it->text.c_str(), tip->cchTextMax);
+    *result = 0;
 }
 
 void CFeedList::OnClick(NMHDR* nm, LRESULT* result) {

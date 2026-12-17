@@ -47,23 +47,24 @@ void EmpiresView::draw(LensDraw& d, const RectF& area, const LensContext& c, int
     const float cw = (area.Width - 3 * 12) / (F > 0 ? F : 1);
     for (int f = 0; f < F; ++f) {
         const Faction& fa = p.factions[(size_t)f];
-        const RectF r(area.X + f * (cw + 12), area.Y, cw, 108);
+        const RectF r(area.X + f * (cw + 12), area.Y, cw, d.px(130));
         std::wstring txt = widen(fa.name) + L"\nking " + personLabel(*c.host, fa.king) +
                            L"\npop " + std::to_wstring(p.population(c.host->sim().humans(), f)) +
                            L" · land " + std::to_wstring(p.territory(f)) +
                            L"\ntreasury " + std::to_wstring(fa.treasury) +
                            L"\n" + techList(fa.tech);
-        d.node(r, txt, fa.alive ? NodeStyle::Normal : NodeStyle::Empty, d.body.get());
+        d.node(r, txt, fa.alive ? NodeStyle::Normal : NodeStyle::Empty, d.note.get());
         d.bar(RectF(r.X + 6, r.Y + r.Height - 12, r.Width - 12, 6),
               fa.research % 100);
     }
-    // the REAL union-find arrays over the first 32 owned tiles (parent / rank), live
-    const float y = area.Y + 124;
-    d.text(L"UnionFind over owned tiles (parent / rank), live:", RectF(area.X, y, area.Width, 18), d.note.get(), theme::lText);
+    // the REAL union-find arrays over the first owned tiles (parent / rank), live
+    const float y = area.Y + d.px(142);
+    d.text(L"UnionFind over owned tiles (parent / rank), live:", RectF(area.X, y, area.Width, d.px(18)), d.note.get(), theme::lText);
+    const int fit = (int)(area.Width / d.px(42));              // wide enough for a whole tile number
     int shown = 0;
-    for (int i = 0; i < p.regions.size() && shown < 32; ++i) {
+    for (int i = 0; i < p.regions.size() && shown < fit; ++i) {
         if (!p.owner[(size_t)i]) continue;
-        const RectF r(area.X + shown * 19, y + 22, 17, 30);
+        const RectF r(area.X + shown * d.px(42), y + d.px(22), d.px(38), d.px(32));
         d.node(r, std::to_wstring(p.regions.parent(i)) + L"\n" + std::to_wstring(p.regions.rank(i)),
                NodeStyle::Visited, d.monoSmall.get());
         ++shown;
@@ -75,7 +76,7 @@ void EmpiresView::draw(LensDraw& d, const RectF& area, const LensContext& c, int
         d.text(std::wstring(L"step ") + std::to_wstring(step) + L": " + opName(o.kind) +
                L"  a=" + std::to_wstring(o.a) + L" b=" + std::to_wstring(o.b) +
                L"  (day " + std::to_wstring(o.tick) + L")",
-               RectF(area.X, y + 60, area.Width, 18), d.mono.get(), theme::lCurrent);
+               RectF(area.X, y + d.px(60), area.Width, d.px(18)), d.mono.get(), theme::lCurrent);
     }
 }
 
@@ -91,10 +92,12 @@ std::wstring EmpiresView::facts(const LensContext& c, int step) const {
 
 void WarsView::build(const LensContext& c) {
     trace.clear();
+    opIndex_.clear();
     if (!applies(c)) return;
     const Politics& p = c.host->sim().politics();
     for (size_t i = 0; i < p.ops.size(); ++i) {
         const PolOp& o = p.ops.at(i);
+        if (o.kind >= 4) opIndex_.push_back(i);          // step k of this view = the k-th WAR op, not the k-th op
         if (o.kind >= 4) trace.add(o.kind == 5 ? TraceKind::Compare : TraceKind::Visit, o.kind == 5 ? 5 : (o.kind == 6 ? 6 : 7), o.a, o.b, o.c);
     }
 }
@@ -103,8 +106,8 @@ void WarsView::draw(LensDraw& d, const RectF& area, const LensContext& c, int st
     if (!applies(c)) { d.emptyState(area, L"No wars yet in this world."); return; }
     const Politics& p = c.host->sim().politics();
     float y = area.Y;
-    for (size_t i = 0; i < p.wars.size() && i < 4; ++i) {
-        const War& w = p.wars[i];
+    for (size_t k = 0; k < p.wars.size() && y + 56 <= area.Y + area.Height - 24; ++k) {   // newest first, as many as fit
+        const War& w = p.wars[p.wars.size() - 1 - k];
         const RectF r(area.X, y, area.Width, 56);
         std::wstring txt = widen(p.factions[(size_t)w.a].name) + L" vs " + widen(p.factions[(size_t)w.b].name) +
                            (w.active ? L"  (active)" : L"  (ended)") +
@@ -114,11 +117,15 @@ void WarsView::draw(LensDraw& d, const RectF& area, const LensContext& c, int st
         d.node(r, txt, w.active ? NodeStyle::Current : NodeStyle::Visited, d.body.get());
         y += 64;
     }
-    if (step > 0 && (size_t)step <= trace.size()) {
-        const PolOp& o = p.ops.at((size_t)step - 1);
-        d.text(std::wstring(L"step ") + std::to_wstring(step) + L": " + opName(o.kind) +
-               L"  " + std::to_wstring(o.a) + L" vs " + std::to_wstring(o.b) +
-               L"  margin " + std::to_wstring(o.c),
+    if (step > 0 && (size_t)step <= opIndex_.size() && opIndex_[(size_t)step - 1] < p.ops.size()) {
+        const PolOp& o = p.ops.at(opIndex_[(size_t)step - 1]);
+        auto kingdom = [&](int f) {
+            return f >= 0 && (size_t)f < p.factions.size() ? widen(p.factions[(size_t)f].name) : std::wstring(L"nobody");
+        };
+        std::wstring line = L"day " + std::to_wstring(o.tick) + L": " + opName(o.kind) + L"  " + kingdom(o.a) +
+                            L" vs " + kingdom(o.b);
+        if (o.kind == 5) line += L"  ·  " + kingdom(o.c < 0 ? o.b : o.a) + L" won by " + std::to_wstring(o.c < 0 ? -o.c : o.c);
+        d.text(line,
                RectF(area.X, y + 4, area.Width, 18), d.mono.get(), theme::lCurrent);
     }
 }

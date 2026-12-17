@@ -74,3 +74,14 @@ TEST_CASE("empire save/load roundtrip preserves the civilization hash") {
     c.run(250);
     CHECK(b.stateHash() == c.stateHash());   // loaded game continues identically
 }
+
+TEST_CASE("peace lasts: the same two kingdoms do not go back to war the next day") {
+    Simulation s(55, 200, 96, 96);
+    makeEmpire(55, s);
+    s.run(365);
+    const auto& wars = s.politics().wars;
+    REQUIRE(countType(s, EventType::Peace) >= 1);         // otherwise this test shows nothing
+    for (size_t i = 0; i < wars.size(); ++i)
+        for (size_t k = i + 1; k < wars.size(); ++k)
+            if (wars[i].a == wars[k].a && wars[i].b == wars[k].b) CHECK(wars[k].start - wars[i].start > 10);
+}

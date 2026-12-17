@@ -5,6 +5,7 @@
 #include "MapView.h"
 #include "Assets.h"
 #include "Theme.h"
+#pragma comment(lib, "msimg32.lib")   // AlphaBlend
 #include <atlimage.h>
 #include <cmath>
 #include <vector>
@@ -426,6 +427,16 @@ void CMapView::centerOn(tge::HumanId id) {
     Invalidate(FALSE);
 }
 
+void CMapView::reveal(tge::HumanId id) {
+    if (!host_ || !host_->ready() || id < 0 || (size_t)id >= host_->sim().humans().size()) return;
+    const Human& h = host_->sim().humans()[(size_t)id];
+    if (!h.alive) return;                              // ancestors and the dead are not on the map
+    CRect rc;
+    GetClientRect(&rc);
+    const CPoint p = toScreen(h.pos.x, h.pos.y);
+    if (p.x < 0 || p.y < 0 || p.x + tile_ > rc.right || p.y + tile_ > rc.bottom) centerOn(id);
+}
+
 void CMapView::clampOrigin() {
     CRect rc;
     GetClientRect(&rc);
@@ -439,6 +450,97 @@ void CMapView::clampOrigin() {
 
 CPoint CMapView::toScreen(int tx, int ty) const {
     return CPoint((int)(tx * tile_ - ox_), (int)(ty * tile_ - oy_));
+}
+
+namespace {
+// A top-down 32 bpp DIB: the pixel format AlphaBlend wants (premultiplied ARGB).
+uint32_t* makeDib(CBitmap& out, int w, int h) {
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    if (out.GetSafeHandle()) out.DeleteObject();
+    HBITMAP b = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!b) return nullptr;
+    out.Attach(b);
+    return (uint32_t*)bits;
+}
+const BLENDFUNCTION OVER = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+} // namespace
+
+// Kingdom colours, one pixel per tile. GDI stretches it over the map in about 1 ms; the same
+// picture through GDI+ DrawImage cost over 20 ms on every repaint.
+void CMapView::bakeTint() {
+    const Politics& p = host_->sim().politics();
+    uint32_t* px = makeDib(tint_, p.w, p.h);
+    if (!px) return;
+    static const int FC[4][3] = {{200, 60, 50}, {60, 110, 200}, {210, 170, 50}, {60, 160, 90}};
+    const uint32_t A = 70;
+    for (size_t i = 0; i < (size_t)p.w * (size_t)p.h; ++i) {
+        const uint8_t o = p.owner[i];
+        const int* c = FC[o ? (o - 1) % 4 : 0];
+        px[i] = o ? (A << 24) | ((c[0] * A / 255) << 16) | ((c[1] * A / 255) << 8) | (c[2] * A / 255) : 0;
+    }
+    tintVersion_ = p.version;
+    tintStale_ = false;
+}
+
+// Each villager sprite with its ground shadow, drawn once per zoom level and then only copied.
+void CMapView::bakePeople() {
+    int n = 0;
+    const assets::Character* chars = assets::characters(n);
+    const int s = tile_, h = s + s / 8 + 2;
+    uint32_t* px = makeDib(people_, s * n, h);
+    if (!px) return;
+    Bitmap canvas(s * n, h, s * n * 4, PixelFormat32bppPARGB, (BYTE*)px);
+    Graphics g(&canvas);
+    g.SetInterpolationMode(InterpolationModeNearestNeighbor);
+    SolidBrush shadow{Color(110, 10, 12, 16)};          // separates villagers from the terrain
+    for (int i = 0; i < n; ++i) {
+        g.FillEllipse(&shadow, RectF(s * (i + 0.1f), s * 0.76f, s * 0.8f, s * 0.3f));
+        Bitmap* b = chars[i].pack == 0 ? assets::town(chars[i].idx) : assets::farm(chars[i].idx);
+        if (b) g.DrawImage(b, RectF((REAL)(s * i), 0, (REAL)s, (REAL)s));
+    }
+    static const int parts[2][2] = {{53, 54}, {85, 84}};
+    uint32_t* hpx = makeDib(house_, 2 * s, 2 * s);
+    if (hpx) {
+        Bitmap roof(2 * s, 2 * s, 2 * s * 4, PixelFormat32bppPARGB, (BYTE*)hpx);
+        Graphics gh(&roof);
+        gh.SetInterpolationMode(InterpolationModeNearestNeighbor);
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 2; ++x)
+                if (Bitmap* b = assets::town(parts[y][x])) gh.DrawImage(b, RectF((REAL)(x * s), (REAL)(y * s), (REAL)s, (REAL)s));
+    }
+    peopleTile_ = tile_;
+}
+
+// One readable line over the map: the welcome on day 0, or what a God Mode / path pick waits for.
+void CMapView::drawBanner(CDC& dc, const CRect& rc) {
+    const bool welcome = banner.empty();
+    if (welcome && host_->sim().tick() > 0) return;
+    const std::wstring head = welcome ? L"Press Run (or Space) to start the world" : banner;
+    const std::wstring sub = welcome ? L"Click a villager to see their life.  Press F1 for the quick guide." : L"";
+    Graphics g(dc.GetSafeHdc());
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    Font big(L"Segoe UI", welcome ? 17.0f : 14.0f, FontStyleRegular, UnitPixel), note(L"Segoe UI", 13, FontStyleRegular, UnitPixel);
+    StringFormat mid;
+    mid.SetAlignment(StringAlignmentCenter);
+    const REAL maxW = (REAL)rc.Width() - 64;
+    RectF a, b;
+    g.MeasureString(head.c_str(), -1, &big, RectF(0, 0, maxW, 200), &mid, &a);
+    if (!sub.empty()) g.MeasureString(sub.c_str(), -1, &note, RectF(0, 0, maxW, 200), &mid, &b);
+    const REAL w = (a.Width > b.Width ? a.Width : b.Width) + 32, h = a.Height + b.Height + 18;
+    const RectF box((rc.Width() - w) / 2, 14, w, h);
+    SolidBrush bg{Color(235, 28, 31, 36)}, gold{Color(argb(theme::wSel))}, light{Color(argb(theme::wText))};
+    Pen edge{Color(argb(theme::wSel)), 1};
+    g.FillRectangle(&bg, box);
+    g.DrawRectangle(&edge, box);
+    g.DrawString(head.c_str(), -1, &big, RectF(box.X, box.Y + 9, w, a.Height), &mid, &gold);
+    if (!sub.empty()) g.DrawString(sub.c_str(), -1, &note, RectF(box.X, box.Y + 9 + a.Height, w, b.Height), &mid, &light);
 }
 
 void CMapView::render(CDC& dc, const CRect& rc) {
@@ -468,22 +570,14 @@ void CMapView::render(CDC& dc, const CRect& rc) {
     // kingdom territory: a cached translucent tint per tile, rebuilt only when territory changes
     if (host_->politicsEnabled()) {
         const Politics& p = host_->sim().politics();
-        if (!tint_ || tintVersion_ != p.version) {
-            tint_ = std::make_unique<Bitmap>(p.w, p.h, PixelFormat32bppPARGB);
-            // SetPixel takes STRAIGHT alpha and premultiplies internally (LockBits would not)
-            static const Color FC[4] = {Color(70, 200, 60, 50), Color(70, 60, 110, 200),
-                                        Color(70, 210, 170, 50), Color(70, 60, 160, 90)};
-            for (int y = 0; y < p.h; ++y)
-                for (int x = 0; x < p.w; ++x) {
-                    const uint8_t o = p.owner[(size_t)y * p.w + x];
-                    tint_->SetPixel(x, y, o ? FC[(o - 1) % 4] : Color(0, 0, 0, 0));
-                }
-            tintVersion_ = p.version;
+        if (tintStale_ || tintVersion_ != p.version) bakeTint();
+        if (tint_.GetSafeHandle() && x1 > x0 && y1 > y0 && x1 <= p.w && y1 <= p.h) {
+            CBitmap* ot = src.SelectObject(&tint_);
+            const CPoint o = toScreen(x0, y0);
+            ::AlphaBlend(dc.GetSafeHdc(), o.x, o.y, (x1 - x0) * tile_, (y1 - y0) * tile_, src.GetSafeHdc(),
+                         x0, y0, x1 - x0, y1 - y0, OVER);
+            src.SelectObject(ot);
         }
-        const CPoint o = toScreen(0, 0);
-        Graphics gt(dc.GetSafeHdc());
-        gt.SetInterpolationMode(InterpolationModeNearestNeighbor);
-        gt.DrawImage(tint_.get(), RectF((REAL)o.x, (REAL)o.y, (REAL)(p.w * tile_), (REAL)(p.h * tile_)));
     }
 
     // fire (Wildfire): burning tiles flicker red/orange; tiles that have burnt out stay charcoal.
@@ -513,8 +607,12 @@ void CMapView::render(CDC& dc, const CRect& rc) {
     Graphics g(dc.GetSafeHdc());
     g.SetInterpolationMode(InterpolationModeNearestNeighbor);
     int nChar = 0;
-    const assets::Character* chars = assets::characters(nChar);
-
+    assets::characters(nChar);
+    CBitmap* beforePeople = nullptr;
+    if (sprites) {
+        if (peopleTile_ != tile_) bakePeople();
+        beforePeople = src.SelectObject(&people_);
+    }
     for (size_t i = 0; i < hs.size(); ++i) {
         const Human& h = hs[i];
         if (!h.alive) continue;
@@ -522,11 +620,8 @@ void CMapView::render(CDC& dc, const CRect& rc) {
         const int cx = p.x + tile_ / 2, cy = p.y + tile_ / 2;
         if (cx < -tile_ || cy < -tile_ || cx > rc.right + tile_ || cy > rc.bottom + tile_) continue;
         if (sprites) {
-            const assets::Character& c = chars[h.id % nChar];
-            Bitmap* b = c.pack == 0 ? assets::town(c.idx) : assets::farm(c.idx);
-            SolidBrush shadow{Color(110, 10, 12, 16)};   // ground shadow separates villagers from terrain
-            g.FillEllipse(&shadow, RectF((REAL)(cx - s * 0.4f), (REAL)(cy + s * 0.26f), (REAL)(s * 0.8f), (REAL)(s * 0.3f)));
-            if (b) g.DrawImage(b, RectF((REAL)(cx - s / 2), (REAL)(cy - s / 2), (REAL)s, (REAL)s));
+            const int sh = s + s / 8 + 2;
+            ::AlphaBlend(dc.GetSafeHdc(), cx - s / 2, cy - s / 2, s, sh, src.GetSafeHdc(), (h.id % nChar) * s, 0, s, sh, OVER);
             if (h.action == ActionType::Steal || h.action == ActionType::Share) {
                 const COLORREF badge = h.action == ActionType::Steal ? theme::wBad : theme::wGood;
                 CBrush bb(badge);
@@ -551,10 +646,12 @@ void CMapView::render(CDC& dc, const CRect& rc) {
         }
     }
 
+    if (beforePeople) src.SelectObject(beforePeople);
+
     // Homes: one 2x2 Kenney house per living couple, on a deterministic grass plot. Drawn over
     // the villagers so a person under a roof reads as "inside"; rings and tags stay on top.
     if (sprites && !grassSpots_.empty()) {
-        static const int house[2][2] = {{53, 54}, {85, 84}};
+        CBitmap* beforeHouse = src.SelectObject(&house_);
         for (size_t i = 0; i < hs.size(); ++i) {
             const Human& h = hs[i];
             if (!h.alive || h.partner <= (HumanId)i || (size_t)h.partner >= hs.size()) continue;
@@ -563,11 +660,9 @@ void CMapView::render(CDC& dc, const CRect& rc) {
             const TileCoord t = grassSpots_[hh % grassSpots_.size()];
             const CPoint p = toScreen(t.x, t.y);
             if (p.x > rc.right || p.y > rc.bottom || p.x + 2 * tile_ < rc.left || p.y + 2 * tile_ < rc.top) continue;
-            for (int dy = 0; dy < 2; ++dy)
-                for (int dx = 0; dx < 2; ++dx)
-                    if (Bitmap* b = assets::town(house[dy][dx]))
-                        g.DrawImage(b, RectF((REAL)(p.x + dx * tile_), (REAL)(p.y + dy * tile_), (REAL)tile_, (REAL)tile_));
+            ::AlphaBlend(dc.GetSafeHdc(), p.x, p.y, 2 * tile_, 2 * tile_, src.GetSafeHdc(), 0, 0, 2 * tile_, 2 * tile_, OVER);
         }
+        if (beforeHouse) src.SelectObject(beforeHouse);
     }
 
     // crowns over living kings, and red X markers on active war fronts
@@ -656,10 +751,14 @@ void CMapView::render(CDC& dc, const CRect& rc) {
         g.DrawString(name.c_str(), (int)name.size(), &f, PointF(tx + 4, ty + 2), &fg);
     }
 
+    drawBanner(dc, rc);
+
     // hover tooltip: who is under the cursor, and what they are doing right now
     if (hover_ >= 0 && (size_t)hover_ < hs.size() && hs[(size_t)hover_].alive && !dragging_) {
         const Human& h = hs[(size_t)hover_];
-        const std::wstring tip = widen(h.name) + L" #" + std::to_wstring(h.id) + L" · " + actionName(h.action);
+        const std::wstring tip = widen(h.name) + L" #" + std::to_wstring(h.id) + L" · " + actionName(h.action) +
+                                 L"\nhunger " + std::to_wstring(h.hunger) + L" · thirst " + std::to_wstring(h.thirst) +
+                                 L" · health " + std::to_wstring(h.health) + (tile_ >= 8 ? L"\nclick for their story" : L"");
         Font f(L"Segoe UI", 12, FontStyleRegular, UnitPixel);
         SizeF sz;
         g.MeasureString(tip.c_str(), (int)tip.size(), &f, SizeF(4096, 4096), nullptr, &sz);
@@ -705,6 +804,14 @@ BOOL CMapView::OnMouseWheel(UINT, short delta, CPoint pt) {
     return TRUE;
 }
 
+void CMapView::zoomBy(int steps) {
+    CRect rc;
+    GetClientRect(&rc);
+    CPoint mid = rc.CenterPoint();
+    ClientToScreen(&mid);                              // OnMouseWheel takes screen coordinates
+    OnMouseWheel(0, steps > 0 ? 120 : -120, mid);
+}
+
 void CMapView::OnLButtonDown(UINT, CPoint pt) {
     SetFocus();
     SetCapture();
@@ -733,11 +840,12 @@ void CMapView::OnRButtonDown(UINT f, CPoint pt) { OnLButtonDown(f, pt); moved_ =
 void CMapView::OnRButtonUp(UINT, CPoint) { if (dragging_) { ReleaseCapture(); dragging_ = false; } }
 
 void CMapView::OnMouseMove(UINT, CPoint pt) {
-    mouse_ = pt;
     if (!dragging_) {
         const HumanId h = pick(pt);
-        if (h != hover_ || h >= 0) Invalidate(FALSE);
+        if (h == hover_) return;                     // repaint on enter / leave only
+        mouse_ = pt;
         hover_ = h;
+        Invalidate(FALSE);
         return;
     }
     const int dx = pt.x - dragFrom_.x, dy = pt.y - dragFrom_.y;

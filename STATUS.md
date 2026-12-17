@@ -1,12 +1,12 @@
 # STATUS: The God Experiment
-Last updated: 2026-12-14 by Qwen Code   ·   Commit: see `git log -1` (Phase 8: GUI overhaul)
+Last updated: 2026-12-16 by Claude Code   ·   Commit: see `git log -1` (Phase 17: fixes + usability), branch `usability-pass`, pull request asked for by Taha
 
 ## Now
-- Phase: 8 (GUI overhaul) complete   ·   Task: none (waiting for Yasin)
-- State: DONE. This repo is `Desktop\copy-02`, a full copy of `Desktop\DSA_FP`; the original is untouched.
-- Build: green (MSVC v145, /W4 /utf-8, 0 warnings in our code)   ·   Tests: 161/161 (5,503,917 assertions)
-- Last --shot: docs/screenshots/phase8/*.png (every view + map_zoom + fire, each read and critiqued)
-- **Next step (exact):** wait for Yasin. Candidates: re-record the backup video (GUI changed), open the
+- Phase: 17 (fixes + usability, asked for by Taha) complete   ·   Task: none
+- State: DONE on Taha's PC, folder `Desktop\New folder\DSA-02`.
+- Build: green (MSVC v145, /W4 /utf-8, 0 warnings in our code)   ·   Tests: 169/169 (5,503,992 assertions), --uitest 24/25 (frame-time check fails while the PC is busy, see 17.3)
+- Last --shot: docs/screenshots/phase17/*.png (every view was shot and read at 1280x720; Home, Person, Wars, Actions also at 1536x816)
+- **Next step (exact):** Taha reviews branch `usability-pass`, then merge to `main`. Candidates: re-record the backup video (GUI changed), open the
   report .docx in Word, push this copy to a new repo/branch (nothing pushed; origin = original repo).
 
 ## Progress (tick only when built + tested + committed)
@@ -42,6 +42,27 @@ Last updated: 2026-12-14 by Qwen Code   ·   Commit: see `git log -1` (Phase 8: 
       (light theme); map full left height; two-line tabs with info subtext + active-view banner;
       Person simplified to card + real Why-table (family/event chips live in their own tabs);
       167 tests + 22 uitest green; report addendum + docx + zip rebuilt
+
+- [x] Phase 17: fixes: --uitest wrote to another PC's user folder and hung at 20x; --legacy ignored without
+      --shot; Wars replay showed the wrong operation; damaged save crashed; loading a save from the other world
+      kind kept the wrong kingdoms flag; burnt tiles / territory colours / Back history / filter survived into
+      a new world; Play could skip to the end after a slow frame; number keys did not match the tabs; "&" lost
+      in tab texts; every story line looked selected; diagrams clipped at 1280x720. Speed: one 20x frame
+      70-90 ms -> about 20 ms. Usability: start.bat, day-0 welcome line, prompts on the map, F1 guide, New world
+      dialog, Restart, forgiving Find, map zoom menu, full-sentence view help, hover details.
+      Sim rules untouched: both pinned hashes unchanged.
+
+- [x] Phase 17.1 (Taha: keep it simple, small fixes only): peace now resets both kingdoms' weariness and their
+      relation (world 55, day 365: 430 wars -> 5; empire worlds change after their first peace, legacy hashes do
+      not); wars/empires pseudocode, README hash table and report population corrected, .docx rebuilt; Actions
+      slots sit on a rectangle so none overlap. Taha wants NO added complexity: the whole program has to be explained in a presentation.
+- [x] Phase 17.2 (Taha: larger text on the right side, then done): A+ / A- buttons and the + / - keys switch
+      between normal and 125% text (diagrams, notes, pseudocode, story log). Diagram text grows only as far as
+      its boxes have room, so at the smallest window (1280x720) the diagrams stay about normal size.
+- [x] Phase 17.3 (Taha: use the empty white space): diagrams grow with the window (scale = room / 589 x 258,
+      1x to 2x, in LensPane::render), the Person card fills the height, the tabs always take two rows.
+      --uitest 24/25: speed-20x-smooth failed on a busy PC (115-175 ms); the build before this one failed
+      the same way in alternating runs, so it is the load on the PC, not this change.
 
 ## In progress / uncommitted work
 - none
@@ -105,20 +126,30 @@ Last updated: 2026-12-14 by Qwen Code   ·   Commit: see `git log -1` (Phase 8: 
 - 2026-12-15 Qwen Code: empire layer gated by scenario (initEx politics flag); disabled = no rng draw / no hash contribution, so legacy 64x64 demo hash 0xc74289c7b4a14ad5 stays byte-identical. Citizenship = nearest capital at founding (population spawns clustered; spawn-tile membership collapsed all kingdoms to one). Territory tint must use SetPixel (straight alpha) not LockBits straight-into-PARGB (saturated).
 - 2026-12-15 Qwen Code: border friction must decay >=1/day for ANY shared border (contact/24 floored to 0 for short borders and wars never fired); founding radius 30 so kingdoms share borders.
 
+- 2026-12-16 Claude Code: GDI AlphaBlend from pre-scaled DIBs draws tint, villagers and houses; GDI+ DrawImage was the slow part.
+- 2026-12-16 Claude Code: CLensPane::layout() moves a child only when its rectangle changed; step controls hide in views without steps; the story log gives height to the diagram in short windows.
+- 2026-12-16 Claude Code: while running, the Lens and status bar refresh about 8 times a second, the map every frame; pausing refreshes everything.
+- 2026-12-16 Claude Code: SaveLoad::fromJson returns false on any damaged file (at() + one catch); the half-read Simulation must be thrown away.
+- 2026-12-16 Claude Code: --uitest drops real mouse messages so the person at the PC cannot disturb it.
+
 ## Key facts
 - Demo seed: 55   ·   p3run --seed 55 --days 180: 0xc74289c7b4a14ad5 (unchanged by Phase 8, run twice)
 - runner (seed 42, 365, 80): 0x02b7217976120218 (unchanged)   ·   demo check: PASS 4/4
 - Configure: `cmake -B build -G "Visual Studio 18 2026" -A x64`   ·   Build: `cmake --build build --config Release`
 - Tests: `ctest --test-dir build -C Release` or `build\Release\tge_tests.exe`
 - Shot: `build\gui\Release\TheGodExperiment.exe --shot out.png --size 1280x720 --seed S --days N`
-  plus --select/--event/--view/--step/--find/--route/--mouse/--fire/--zoom
+  plus --select/--event/--view/--step/--find/--route/--mouse/--fire/--zoom/--large
 - Interaction test: `build\gui\Release\TheGodExperiment.exe --uitest` -> %TEMP%\tge_uitest.log
-  (22 stages, PASS/FAIL each; also runs from the unpacked dist zip)
+  (25 stages, PASS/FAIL each; also runs from the unpacked dist zip)
 - Release: `.\tools\package.ps1` -> dist\TheGodExperiment.zip (1.84 MB; smoke-tested from %TEMP%)
 - Report: `.\tools\md2docx.ps1` -> reports/TheGodExperiment_Report.docx (8 figures, ~4292 words)
 - Best Causes demo: `--seed 55 --days 180 --event 400 --view causes`
 
 ## Session log (newest first, one line each)
+- 2026-12-17 Claude Code: Phase 17.3: diagrams and Person stats fill the right side; 169 tests, hashes unchanged.
+- 2026-12-16 Claude Code: Phase 17.2: A+ / A- text size on the right side; 169 tests, 25 uitest stages.
+- 2026-12-16 Claude Code: Phase 17.1: lasting peace, corrected pseudocode/README/report, Actions layout; 169 tests.
+- 2026-12-16 Claude Code: Phase 17 for Taha: bug fixes, faster drawing, usability pass; 168 tests, 24 uitest stages, hashes unchanged.
 - 2026-12-15 Qwen Code: Phase 12 UX pass per Yasin (feed left->right, whitespace, tab subtexts, simpler Person); 167 tests + 22 uitest green; docx + zip rebuilt.
 - 2026-12-15 Qwen Code: Phases 9-11 empire expansion (Yasin go-ahead): 96x96/110 default world + settlement camera + de-crowd; gated civilization ISystem (kings/succession, science/tech, relations->wars->battles->conquest->peace); graded UnionFind + Lens Empires/Wars; map tint/crowns/fronts; 167 tests / 5,503,975 assertions; legacy demo hash + check 4/4 unchanged; 22 uitest green incl from zip; report addendum + docx + zip rebuilt.
 - 2026-12-15 Qwen Code: answered Yasin (deaths/births exist; window starts paused at day 0); added display-only settlement layer (homes per living couple + status-bar counter); 161 tests, 22 uitest, demo hash unchanged; zip rebuilt.

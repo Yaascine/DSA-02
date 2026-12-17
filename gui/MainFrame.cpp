@@ -4,6 +4,7 @@
 #include "Theme.h"
 #include "resource.h"
 #include "GodDialog.h"
+#include "WorldDialogs.h"
 #include <afxdlgs.h>
 #include <atlimage.h>
 #include <dwmapi.h>
@@ -41,7 +42,7 @@ public:
         CDialog::OnInitDialog();
         SetDlgItemText(IDC_ABOUT_TEXT,
             L"The God Experiment\r\n\r\n"
-            L"Left: a deterministic C++ world of about 80 people.\r\n"
+            L"Left: a living C++ world. The same seed always gives the same story.\r\n"
             L"Right: the DSA Lens, the real data structures behind it.\r\n\r\n"
             L"Window, menus, buttons, status bar, list and dialogs are MFC. "
             L"The diagrams and the map are custom-drawn inside MFC windows.\r\n\r\n"
@@ -78,6 +79,15 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
     ON_COMMAND(ID_SIM_SPEED5, &CMainFrame::OnSpeed5)
     ON_COMMAND(ID_SIM_SPEED20, &CMainFrame::OnSpeed20)
     ON_COMMAND(ID_FILE_NEW, &CMainFrame::OnFileNew)
+    ON_COMMAND(ID_FILE_RESTART, &CMainFrame::OnFileRestart)
+    ON_COMMAND(ID_HELP_GUIDE, &CMainFrame::OnGuide)
+    ON_COMMAND(ID_MAP_ZOOMIN, &CMainFrame::OnMapZoomIn)
+    ON_COMMAND(ID_MAP_ZOOMOUT, &CMainFrame::OnMapZoomOut)
+    ON_COMMAND(ID_MAP_FIT, &CMainFrame::OnMapFit)
+    ON_UPDATE_COMMAND_UI(ID_SIM_RUN, &CMainFrame::OnUpdateRun)
+    ON_UPDATE_COMMAND_UI(ID_SIM_PAUSE, &CMainFrame::OnUpdatePause)
+    ON_UPDATE_COMMAND_UI(ID_SIM_STEP, &CMainFrame::OnUpdateStep)
+    ON_UPDATE_COMMAND_UI_RANGE(ID_SIM_SPEED1, ID_SIM_SPEED20, &CMainFrame::OnUpdateSpeed)
     ON_COMMAND(ID_FILE_SAVE, &CMainFrame::OnFileSave)
     ON_COMMAND(ID_FILE_OPEN, &CMainFrame::OnFileOpen)
     ON_COMMAND(ID_APP_ABOUT, &CMainFrame::OnAbout)
@@ -116,7 +126,9 @@ void CMainFrame::refreshDarkMenus() {
 void CMainFrame::buildMenu() {
     CMenu file, view, god, help;
     file.CreatePopupMenu();
-    file.AppendMenu(MF_STRING, ID_FILE_NEW, L"&New world\tCtrl+N");
+    file.AppendMenu(MF_STRING, ID_FILE_NEW, L"&New world...\tCtrl+N");
+    file.AppendMenu(MF_STRING, ID_FILE_RESTART, L"&Restart this world\tCtrl+R");
+    file.AppendMenu(MF_SEPARATOR);
     file.AppendMenu(MF_STRING, ID_FILE_OPEN, L"&Load...\tCtrl+O");
     file.AppendMenu(MF_STRING, ID_FILE_SAVE, L"&Save...\tCtrl+S");
     file.AppendMenu(MF_SEPARATOR);
@@ -129,6 +141,10 @@ void CMainFrame::buildMenu() {
     view.AppendMenu(MF_STRING, ID_SIM_SPEED1, L"Speed &1x");
     view.AppendMenu(MF_STRING, ID_SIM_SPEED5, L"Speed &5x");
     view.AppendMenu(MF_STRING, ID_SIM_SPEED20, L"Speed &20x");
+    view.AppendMenu(MF_SEPARATOR);
+    view.AppendMenu(MF_STRING, ID_MAP_ZOOMIN, L"Zoom map &in\tCtrl++");
+    view.AppendMenu(MF_STRING, ID_MAP_ZOOMOUT, L"Zoom map &out\tCtrl+-");
+    view.AppendMenu(MF_STRING, ID_MAP_FIT, L"Show the &village\tCtrl+0");
     view.AppendMenu(MF_SEPARATOR);
     CMenu algo;
     algo.CreatePopupMenu();
@@ -144,6 +160,7 @@ void CMainFrame::buildMenu() {
     god.AppendMenu(MF_STRING, ID_GOD_FOOD, L"Add 10 f&ood... (click a tile)");
     god.AppendMenu(MF_SEPARATOR);
     god.AppendMenu(MF_STRING, ID_GOD_EDIT, L"&Edit the selected person...");
+    help.AppendMenu(MF_STRING, ID_HELP_GUIDE, L"&Quick guide\tF1");
     help.AppendMenu(MF_STRING, ID_APP_ABOUT, L"&About The God Experiment");
     menu_.CreateMenu();
     struct T { CMenu* m; const wchar_t* label; };
@@ -241,14 +258,21 @@ bool CMainFrame::initWorld(uint64_t seed) {
                             : host_.initEx(dataDir(), seed, 200, 96, 96, true);
     if (!ok) return false;
     ready_ = true;
+    worldReplaced();
+    return true;
+}
+
+void CMainFrame::worldReplaced() {
     selected_ = -1;
+    pathPick_ = godPick_ = 0;
+    world_.map.pickTiles = false;
+    hint_.clear();
     world_.map.rebake();
     world_.map.setSelected(-1);
-    lens_.feed_.resetAll();
     world_.map.fitIsland();
-    lens_.home();
+    lens_.resetForNewWorld();
+    SetWindowText((L"The God Experiment  -  world " + std::to_wstring(host_.seed())).c_str());
     refreshAll();
-    return true;
 }
 
 void CMainFrame::OnSize(UINT type, int cx, int cy) {
@@ -293,7 +317,8 @@ void CMainFrame::setClock(bool running, int speed) {
     speed_ = speed;
     carry_ = 0;
     world_.setClock(running, speed);
-    updateStatusBar();
+    if (!running && ready_) refreshAll();             // pausing shows the exact current day everywhere
+    else updateStatusBar();
 }
 
 void CMainFrame::stepDays(int n) {
@@ -311,6 +336,7 @@ void CMainFrame::refreshAll() {
 
 void CMainFrame::updateStatusBar() {
     if (!ready_ || !status_.GetSafeHwnd()) return;
+    if (world_.map.banner != hint_) { world_.map.banner = hint_; world_.map.Invalidate(FALSE); }   // prompts belong where the eyes are
     wchar_t buf[64];
     swprintf_s(buf, L"Day %lld", (long long)host_.sim().tick());
     status_.SetPaneText(0, buf);
@@ -327,6 +353,8 @@ void CMainFrame::OnTimer(UINT_PTR id) {
     const ULONGLONG now = GetTickCount64();
     const double dt = (now - lastMs_) / 1000.0;
     lastMs_ = now;
+    const bool fam = lens_.currentView() == View::Family;
+    if (fam != familyOn_) { familyOn_ = fam; world_.map.setFamilyRings(fam); }
     if (running_) {
         const double daysPerSecond = speed_ == 1 ? 2.0 : (speed_ == 5 ? 10.0 : 40.0);
         carry_ += daysPerSecond * dt;
@@ -334,8 +362,14 @@ void CMainFrame::OnTimer(UINT_PTR id) {
         if (n > 8) n = 8;                             // never fall behind more than 8 days per frame
         carry_ -= (int)carry_;
         if (n > 0) {
-            stepDays(n);
-            refreshAll();
+            // A slow PC gets fewer days per frame, never a queue of overdue frames that blocks the window.
+            for (int i = 0; i < n; ++i) {
+                stepDays(1);
+                if (GetTickCount64() - now > 30) break;
+            }
+            // The map moves every frame; text nobody can read that fast follows about 8 times a second.
+            if (now - lensMs_ >= 120) { lensMs_ = now; refreshAll(); }
+            else { world_.refreshStatus(); world_.map.Invalidate(FALSE); }
             ++frames_;
         }
     }
@@ -351,6 +385,7 @@ void CMainFrame::select(HumanId id, int source) {
     if (running_) setClock(false, speed_);            // clicking the world auto-pauses
     selected_ = id;
     world_.map.setSelected(id);
+    if (source != 0) world_.map.reveal(id);           // found by name, feed or Lens: bring them into view
     if (source == 2) return;                          // the Lens itself asked: it is already there
     if (id < 0) lens_.home();
     else if (source == 1) lens_.showEvent(id, lens_.feed_.lastClickedEvent());
@@ -449,15 +484,44 @@ void CMainFrame::OnSpeed20() { setClock(running_, 20); }
 
 void CMainFrame::OnFileNew() {
     setClock(false, speed_);
+    uint64_t seed = host_.seed();
+    if (!uiTest_) {
+        CNewWorldDlg dlg(seed, this);
+        if (dlg.DoModal() != IDOK) return;
+        seed = dlg.seed;
+        legacy_ = startLegacy_;
+    }
+    if (!initWorld(seed))
+        AfxMessageBox(widen("The world could not start: " + host_.lastError()).c_str(), MB_ICONERROR);
+}
+
+void CMainFrame::OnFileRestart() {
+    setClock(false, speed_);
+    if (!uiTest_ && host_.sim().tick() > 0 &&
+        AfxMessageBox(L"Go back to day 0 of this world?\n\nEverything since then is lost unless you saved it.",
+                      MB_ICONQUESTION | MB_YESNO) != IDYES) return;
     initWorld(host_.seed());
+}
+
+void CMainFrame::OnGuide() {
+    if (running_) setClock(false, speed_);
+    CGuideDlg dlg(this);
+    dlg.DoModal();
+}
+
+void CMainFrame::OnUpdateSpeed(CCmdUI* ui) {
+    const int v = ui->m_nID == ID_SIM_SPEED1 ? 1 : (ui->m_nID == ID_SIM_SPEED5 ? 5 : 20);
+    ui->SetRadio(v == speed_);
 }
 
 void CMainFrame::OnFileSave() {
     setClock(false, speed_);
-    CFileDialog dlg(FALSE, L"json", L"world.json", OFN_OVERWRITEPROMPT, L"Saved worlds (*.json)|*.json||", this);
+    const std::wstring name = L"world-" + std::to_wstring(host_.seed()) + L"-day-" + std::to_wstring(host_.sim().tick()) + L".json";
+    CFileDialog dlg(FALSE, L"json", name.c_str(), OFN_OVERWRITEPROMPT, L"Saved worlds (*.json)|*.json||", this);
     if (dlg.DoModal() != IDOK) return;
     if (!host_.save(std::wstring(dlg.GetPathName())))
-        AfxMessageBox(L"The world could not be saved.", MB_ICONWARNING);
+        AfxMessageBox(L"The world could not be saved there. Try another folder.", MB_ICONWARNING);
+    else setHint((L"Saved as " + std::wstring(dlg.GetFileName())).c_str());
 }
 
 void CMainFrame::OnFileOpen() {
@@ -468,12 +532,8 @@ void CMainFrame::OnFileOpen() {
         AfxMessageBox(widen("The world could not be loaded: " + host_.lastError()).c_str(), MB_ICONWARNING);
         return;
     }
-    selected_ = -1;
-    world_.map.rebake();
-    world_.map.setSelected(-1);
-    lens_.feed_.resetAll();
-    lens_.home();
-    refreshAll();
+    legacy_ = !host_.politicsEnabled();               // Restart rebuilds the same kind of world
+    worldReplaced();
 }
 
 void CMainFrame::OnAbout() {
@@ -482,6 +542,7 @@ void CMainFrame::OnAbout() {
 }
 
 BOOL CMainFrame::PreTranslateMessage(MSG* msg) {
+    if (!IsWindowEnabled()) return CFrameWnd::PreTranslateMessage(msg);   // a dialog is open: its keys are its own
     if (msg->message == WM_SYSKEYDOWN && (msg->wParam == VK_LEFT || msg->wParam == VK_RIGHT)) {
         if (msg->wParam == VK_LEFT) lens_.goBack(); else lens_.goForward();   // Alt+Left / Alt+Right
         return TRUE;
@@ -501,6 +562,11 @@ BOOL CMainFrame::PreTranslateMessage(MSG* msg) {
         const bool lensFocus = focus && (focus == &lens_ || lens_.IsChild(focus));
         switch (msg->wParam) {
             case 'N': if (ctrl) { OnFileNew(); return TRUE; } break;
+            case 'R': if (ctrl) { OnFileRestart(); return TRUE; } break;
+            case VK_F1: OnGuide(); return TRUE;
+            case VK_OEM_PLUS: case VK_ADD: if (ctrl) { OnMapZoomIn(); return TRUE; } break;
+            case VK_OEM_MINUS: case VK_SUBTRACT: if (ctrl) { OnMapZoomOut(); return TRUE; } break;
+            case '0': case VK_NUMPAD0: if (ctrl) { OnMapFit(); return TRUE; } break;
             case 'S': if (ctrl) { OnFileSave(); return TRUE; } break;
             case 'O': if (ctrl) { OnFileOpen(); return TRUE; } break;
             case VK_ESCAPE:
@@ -522,14 +588,18 @@ BOOL CMainFrame::PreTranslateMessage(MSG* msg) {
 // loop between stages, and logs PASS/FAIL to %TEMP%\tge_uitest.log. Stage 1 measures the idle
 // repaint rate: a paint loop (the Phase 8 flicker bug) shows up as dozens of paints per second.
 bool CMainFrame::runUiTest() {
+    uiTest_ = true;
     FILE* log = nullptr;
-    _wfopen_s(&log, L"C:\\Users\\yan\\AppData\\Local\\Temp\\tge_uitest.log", L"w");
+    wchar_t tmpDir[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, tmpDir);                  // ends with a backslash
+    _wfopen_s(&log, (std::wstring(tmpDir) + L"tge_uitest.log").c_str(), L"w");
     int fails = 0;
     auto pump = [&](int ms) {
         const ULONGLONG end = GetTickCount64() + (ULONGLONG)ms;
         while (GetTickCount64() < end) {
             MSG m;
-            while (PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) {
+            while (GetTickCount64() < end && PeekMessage(&m, nullptr, 0, 0, PM_REMOVE)) {   // timers never run dry on a slow PC
+                if (m.message >= WM_MOUSEFIRST && m.message <= WM_MOUSELAST) continue;   // the real mouse must not disturb the test
                 if (!AfxGetApp()->PreTranslateMessage(&m)) { TranslateMessage(&m); DispatchMessage(&m); }
             }
             Sleep(5);
@@ -537,7 +607,7 @@ bool CMainFrame::runUiTest() {
     };
     auto check = [&](const wchar_t* name, bool ok, const wchar_t* detail = L"") {
         if (!ok) ++fails;
-        if (log) fwprintf(log, L"UITEST %s %s %s\n", ok ? L"PASS" : L"FAIL", name, detail);
+        if (log) { fwprintf(log, L"UITEST %s %s %s\n", ok ? L"PASS" : L"FAIL", name, detail); fflush(log); }
     };
     auto cmd = [&](UINT id) { SendMessage(WM_COMMAND, id, 0); };
     // Lens buttons are children of the Lens pane: a real click delivers WM_COMMAND to the pane,
@@ -629,7 +699,7 @@ bool CMainFrame::runUiTest() {
 
     const auto h0 = host_.sim().stateHash();
     const auto t0 = host_.sim().tick();
-    const std::wstring sp = L"C:\\Users\\yan\\AppData\\Local\\Temp\\tge_uitest_save.json";
+    const std::wstring sp = std::wstring(tmpDir) + L"tge_uitest_save.json";
     const bool sv = host_.save(sp);
     const bool ld = host_.load(sp);
     check(L"save-load-roundtrip", sv && ld && host_.sim().stateHash() == h0 && host_.sim().tick() == t0);
@@ -653,10 +723,40 @@ bool CMainFrame::runUiTest() {
     lens_.SetFocus();
     PostMessage(WM_KEYDOWN, VK_OEM_PLUS, 0);
     pump(60);
+    const bool grew = lens_.largeText();
     PostMessage(WM_KEYDOWN, VK_OEM_MINUS, 0);
     pump(60);
-    check(L"lens-zoom-keys", true);
+    check(L"lens-zoom-keys", grew && !lens_.largeText());
+    lcmd(IDC_LLARGER);
+    const bool large = lens_.largeText();
+    lcmd(IDC_LSMALLER);
+    check(L"text-size-buttons", large && !lens_.largeText());
 
+    // the window must keep up at 20x: cost of one whole frame (days + both halves drawn), best of 12,
+    // so other programs running on this PC do not decide the result
+    cmd(ID_SIM_RUN);
+    double best = 1e9;
+    LARGE_INTEGER hz, qa, qb;
+    QueryPerformanceFrequency(&hz);
+    for (int i = 0; i < 12; ++i) {
+        Sleep(60);
+        QueryPerformanceCounter(&qa);
+        SendMessage(WM_TIMER, CLOCK_TIMER, 0);
+        RedrawWindow(nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
+        QueryPerformanceCounter(&qb);
+        const double ms = (qb.QuadPart - qa.QuadPart) * 1000.0 / hz.QuadPart;
+        if (ms < best) best = ms;
+    }
+    cmd(ID_SIM_PAUSE);
+    swprintf_s(det, L"best frame %.0f ms", best);
+    check(L"speed-20x-smooth", best < 60, det);
+
+    lens_.findName(L"fenn");
+    const bool lower = lens_.hashFound() == 40;
+    lens_.findName(L"#40");
+    check(L"find-any-case-or-number", lower && lens_.hashFound() == 40);
+
+    world_.map.setFamilyRings(false);
     cmd(ID_FILE_NEW);
     pump(150);
     swprintf_s(det, L"tick=%lld alive=%d", (long long)host_.sim().tick(), host_.alive());
@@ -712,6 +812,7 @@ bool CMainFrame::takeShot(const ShotOptions& o) {
         select(actor, 2);                              // map follows; the Lens opens on the event below
         lens_.showEvent(actor, o.event);
     }
+    lens_.setLargeText(o.large);
     if (!o.view.empty()) lens_.openView(o.view);
     const bool animated = !o.find.empty() || o.route[0] >= 0;
     if (!o.find.empty()) lens_.findName(o.find);

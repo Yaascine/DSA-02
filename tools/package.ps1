@@ -44,7 +44,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 @'
 @echo off
 rem Demo world: seed 55, already run to day 165 (first theft day 124, 3-step cause chain on day 173).
-start "" "%~dp0TheGodExperiment.exe" --seed 55 --days 165
+start "" "%~dp0TheGodExperiment.exe" --legacy --seed 55 --days 165
 '@ | Set-Content -Encoding ascii "$out\Demo.bat"
 
 @'
@@ -54,7 +54,7 @@ The God Experiment (C++20 + MFC, Windows 10/11 x64)
   Demo.bat               the demo world, already on day 165
 
 No installer and no extra DLLs: MFC and the C runtime are linked in. Keep the data folder next to the exe.
-Keys: Space run/pause, 1-9 Lens tabs, F find a person, P pick two map tiles for the path race,
+Keys: F1 quick guide, Space run/pause, 1-9 and 0 Lens tabs, F find a person, P pick two map tiles for the path race,
       Alt+Left / Alt+Right back / forward, C show/hide pseudocode, Esc clear selection.
 Menus: File (new / load / save; also the Save and Load buttons), View (run / step / speed),
        God Mode (start a fire, add food, edit a person). God Mode changes apply when the next day runs.

@@ -1,7 +1,7 @@
 // App.cpp - CWinApp: GDI+ startup/shutdown, command line, the main frame.
 // Usage: TheGodExperiment.exe [--seed S] [--days N]   (--days runs the world N days before showing it)
 //        TheGodExperiment.exe --shot out.png [--size 1280x720] [--seed S] [--days N] [--select ID]
-//                             [--event E] [--find NAME] [--route sx,sy,gx,gy] [--view NAME] [--step K] [--mouse X,Y] [--fire X,Y,DAY]
+//                             [--event E] [--find NAME] [--route sx,sy,gx,gy] [--view NAME] [--step K] [--mouse X,Y] [--fire X,Y,DAY] [--large]
 //                             (renders one PNG and exits; section 3.5)
 // Who uses it: Windows (entry point via MFC's wWinMain).
 #include <afxwin.h>
@@ -45,6 +45,7 @@ ShotOptions parseArgs(uint64_t& seed) {
         else if (a == L"--step" && more) { o.step = _wtoi(argv[++i]); }
         else if (a == L"--mouse" && more) { swscanf_s(argv[++i], L"%d,%d", &o.mouse[0], &o.mouse[1]); }
         else if (a == L"--zoom" && more) { o.zoom = _wtoi(argv[++i]); }
+        else if (a == L"--large") { o.large = true; }
         else if (a == L"--fire" && more) { swscanf_s(argv[++i], L"%d,%d,%d", &o.fire[0], &o.fire[1], &o.fire[2]); }
         else if (a == L"--uitest") { o.uitest = true; }
         else if (a == L"--legacy") { o.legacy = true; }
@@ -76,6 +77,7 @@ BOOL CGodApp::InitInstance() {
         if (!ok) { std::fwprintf(stderr, L"shot failed\n"); }
         return FALSE;                                  // exit without a message loop
     }
+    frame->setLegacy(shot.legacy);                     // --legacy used to work for --shot only
     if (!frame->initWorld(seed)) {
         AfxMessageBox(widen("The world could not start: " + frame->lastError()).c_str(), MB_ICONERROR);
         return FALSE;

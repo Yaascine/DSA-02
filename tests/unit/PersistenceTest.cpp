@@ -69,3 +69,26 @@ TEST_CASE("Schema mismatch is rejected") {
     std::string bad = "{\"schemaVersion\": 999}";
     CHECK_FALSE(tge::SaveLoad::fromJson(sim, bad));
 }
+
+TEST_CASE("A damaged save is refused, never a crash") {
+    tge::Simulation sim(7, 20);
+    sim.run(5);
+    const std::string good = tge::SaveLoad::toJson(sim);
+    auto loads = [](const std::string& text) {
+        tge::Simulation back(7, 0);
+        return tge::SaveLoad::fromJson(back, text);
+    };
+    CHECK(loads(good));
+    CHECK_FALSE(loads(""));
+    CHECK_FALSE(loads("[1, 2, 3]"));
+    CHECK_FALSE(loads("{\"schemaVersion\": 1, \"seed\": 7}"));            // every other section missing
+    CHECK_FALSE(loads(good.substr(0, good.size() / 2)));                   // cut off half way
+    for (const char* key : {"\"terrain\"", "\"hunger\"", "\"causes\"", "\"tick\"", "\"tiles\"", "\"nextSeq\""}) {
+        std::string bad = good;                                            // one key renamed
+        bad.replace(bad.find(key), 2, "\"X");
+        CHECK_FALSE(loads(bad));
+    }
+    std::string wrongType = good;                                          // a number became a string
+    wrongType.replace(wrongType.find("\"nextHumanId\": "), 15, "\"nextHumanId\": \"x\", \"was\": ");
+    CHECK_FALSE(loads(wrongType));
+}
